@@ -1,0 +1,151 @@
+namespace vein
+
+pub const VERSION: str = "1.0.0"
+
+@derive(Show)
+pub struct VeinError {
+    pub message: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum DefKind {
+    Fn
+    Struct
+    Enum
+    Trait
+    Service
+    Layer
+    Bundle
+    Const
+    TypeAlias
+    Test
+}
+
+pub fn DefKind.slug(k: DefKind) -> str {
+    match k {
+        .Fn => "fn"
+        .Struct => "struct"
+        .Enum => "enum"
+        .Trait => "trait"
+        .Service => "service"
+        .Layer => "layer"
+        .Bundle => "bundle"
+        .Const => "const"
+        .TypeAlias => "type"
+        .Test => "test"
+    }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Visibility {
+    Pub
+    Priv
+    Bare
+}
+
+pub fn Visibility.label(v: Visibility) -> str {
+    match v {
+        .Pub => "pub"
+        .Priv => "priv"
+        .Bare => "bare"
+    }
+}
+
+/// A parsed top-level Blood definition with its signature, effects, and body hash.
+pub struct BloodDef {
+    pub kind: DefKind
+    pub name: str
+    pub qualified_name: str
+    pub file: str
+    pub line: u64
+    pub visibility: Visibility
+    pub signature: str
+    pub needs: Vec<str>
+    pub fails: Vec<str>
+    pub body_hash: str
+}
+
+@derive(Copy, Eq, Show)
+pub enum ChangeKind {
+    Added
+    Removed
+    Modified
+    Moved
+    SignatureChanged
+    EffectDrift
+}
+
+pub fn ChangeKind.slug(c: ChangeKind) -> str {
+    match c {
+        .Added => "added"
+        .Removed => "removed"
+        .Modified => "modified"
+        .Moved => "moved"
+        .SignatureChanged => "signature"
+        .EffectDrift => "effect_drift"
+    }
+}
+
+/// Semantic diff entry for a single Blood definition.
+pub struct DefDiff {
+    pub change: ChangeKind
+    pub kind: DefKind
+    pub name: str
+    pub old_file: str
+    pub new_file: str
+    pub old_line: u64
+    pub new_line: u64
+    pub old_vis: Visibility
+    pub new_vis: Visibility
+    pub old_sig: str
+    pub new_sig: str
+    pub added_needs: Vec<str>
+    pub removed_needs: Vec<str>
+    pub added_fails: Vec<str>
+    pub removed_fails: Vec<str>
+    pub breaking: bool
+    pub body_changed: bool
+}
+
+/// Capability drift in a `package.blood` or `workspace.blood` manifest.
+pub struct CapDrift {
+    pub file: str
+    pub added_caps: Vec<str>
+    pub removed_caps: Vec<str>
+}
+
+@derive(Copy, Eq, Show)
+pub enum OutputFormat {
+    Text
+    Markdown
+    Json
+}
+
+/// Configuration for running `vein`.
+pub struct VeinConfig {
+    pub root: str = "."
+    pub base_ref: str = "HEAD"
+    pub head_ref: str = ""
+    pub staged: bool = false
+    pub effects_only: bool = false
+    pub breaking_fail: bool = false
+    pub include_tests: bool = true
+    pub format: OutputFormat = .Text
+    pub color: bool = true
+}
+
+/// Complete semantic diff report.
+pub struct DiffReport {
+    pub root: str
+    pub range_label: str
+    pub files_scanned: u64
+    pub added: u64
+    pub removed: u64
+    pub modified: u64
+    pub moved: u64
+    pub sig_changed: u64
+    pub effect_drifts: u64
+    pub breaking_count: u64
+    pub changes: Vec<DefDiff>
+    pub cap_drifts: Vec<CapDrift>
+}

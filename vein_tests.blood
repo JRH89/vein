@@ -1,0 +1,95 @@
+namespace vein
+
+test "parser extracts Blood definitions, visibility, needs, fails, and body hash" {
+    let src = "namespace app.net\n\npub fn fetch(url: str) -> str needs { std.sys.Net, std.sys.Clock } fails { std.sys.IoError } {\n    url\n}\n\npriv struct State { count: u64 }\n\ntest \"fetch works\" {\n    assert true\n}\n"
+    let defs = parse_blood_defs("net.blood", src)
+    assert defs.len() == 3
+
+    assert defs[0].kind == .Fn
+    assert defs[0].qualified_name == "app.net.fetch"
+    assert defs[0].visibility == .Pub
+    assert defs[0].needs.len() == 2 && defs[0].needs[0] == "std.sys.Clock" && defs[0].needs[1] == "std.sys.Net"
+    assert defs[0].fails.len() == 1 && defs[0].fails[0] == "std.sys.IoError"
+
+    assert defs[1].kind == .Struct && defs[1].visibility == .Priv && defs[1].qualified_name == "app.net.State"
+    assert defs[2].kind == .Test && defs[2].name == "fetch works"
+}
+
+test "semantic diff detects added, removed, moved, modified, and breaking effect drift" {
+    let old_src = "namespace demo\npub fn pure_calc(x: u64) -> u64 { x + 1 }\npub fn old_api() -> u64 { 42 }\npub fn helper(a: u64) -> u64 { a * 2 }\n"
+    let new_src_a = "namespace demo\npub fn pure_calc(x: u64) -> u64 needs { std.sys.Net } fails { std.sys.IoError } { x + 1 }\npub fn added_fn() -> bool { true }\n"
+    let new_src_b = "namespace demo\npub fn helper(a: u64) -> u64 { a * 2 }\n"
+
+    let old_defs = parse_blood_defs("a.blood", old_src)
+    let new_defs = parse_blood_defs("a.blood", new_src_a)
+    for d in move parse_blood_defs("b.blood", new_src_b) {
+        new_defs.push(move d)
+    }
+
+    let diffs = compute_def_diffs(old_defs.view_of(), new_defs.view_of(), true, false)
+    assert diffs.len() == 4
+
+    let saw_drift = false
+    let saw_moved = false
+    let saw_added = false
+    let saw_removed = false
+    for c in diffs {
+        if c.name == "demo.pure_calc" {
+            assert c.change == .EffectDrift
+            assert c.breaking
+            assert c.added_needs.len() == 1 && c.added_needs[0] == "std.sys.Net"
+            assert c.added_fails.len() == 1 && c.added_fails[0] == "std.sys.IoError"
+            saw_drift = true
+        }
+        if c.name == "demo.helper" {
+            assert c.change == .Moved && c.old_file == "a.blood" && c.new_file == "b.blood"
+            saw_moved = true
+        }
+        if c.name == "demo.added_fn" && c.change == .Added { saw_added = true }
+        if c.name == "demo.old_api" && c.change == .Removed && c.breaking { saw_removed = true }
+    }
+    assert saw_drift && saw_moved && saw_added && saw_removed
+}
+
+test "manifest capability parser detects added and removed caps" {
+    let old_pkg = "Package { name: \"app\", caps: [.Fs, .Stdio] }\n"
+    let new_pkg = "Package { name: \"app\", caps: [.Fs, .Net, .Process] }\n"
+    let (added, removed) = diff_str_lists(parse_manifest_caps(old_pkg).view_of(), parse_manifest_caps(new_pkg).view_of())
+    assert added.len() == 2 && added[0] == ".Net" && added[1] == ".Process"
+    assert removed.len() == 1 && removed[0] == ".Stdio"
+}
+
+test "CLI parser, reports, and MCP server work cleanly" {
+    let p = parse_args(["HEAD~1..HEAD", "--path", "/tmp/repo", "--effects-only", "--breaking", "--markdown"], true)?
+    assert p.cfg.base_ref == "HEAD~1"
+    assert p.cfg.head_ref == "HEAD"
+    assert p.cfg.root == "/tmp/repo"
+    assert p.cfg.effects_only
+    assert p.cfg.breaking_fail
+    assert p.cfg.format == .Markdown
+
+    let rep = DiffReport {
+        root: "/tmp/repo"
+        range_label: "HEAD~1..HEAD"
+        files_scanned: 1
+        added: 1
+        removed: 0
+        modified: 0
+        moved: 0
+        sig_changed: 0
+        effect_drifts: 1
+        breaking_count: 1
+        changes: []
+        cap_drifts: [CapDrift { file: "package.blood", added_caps: [".Net"], removed_caps: [] }]
+    }
+    assert format_report_text(rep, false).contains("Manifest Capability Drift")
+    assert format_report_markdown(rep).contains("## Vein Semantic Blood Diff")
+    assert format_report_json(rep).contains("\"effect_drifts\":1")
+
+    provide { std.sys.Host } {
+        let init = handle_mcp_request("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\"}")
+        assert init is .Some(s) && s.contains("\"name\":\"vein\"")
+        let tools = handle_mcp_request("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}")
+        assert tools is .Some(s) && s.contains("vein_diff")
+    }
+}

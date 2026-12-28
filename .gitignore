@@ -1,0 +1,6 @@
+/vein
+/target/
+/.blood/
+*.o
+*.ll
+.DS_Store

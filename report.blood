@@ -1,0 +1,197 @@
+namespace vein
+
+priv fn ansi(color: bool, code: str) -> str {
+    if color { code.clone() } else { "" }
+}
+
+priv fn push_str_list_json(mut out: std.bytes.Bytes, xs: [str]) {
+    out.push_str("[")
+    let first = true
+    for s in xs {
+        if !first { out.push_str(",") }
+        first = false
+        std.json.push_str(mut out, s)
+    }
+    out.push_str("]")
+}
+
+/// Formats a `DiffReport` as rich ANSI terminal output.
+pub fn format_report_text(r: DiffReport, color: bool) -> str {
+    let bold = ansi(color, "\x1b[1m")
+    let red = ansi(color, "\x1b[31m")
+    let green = ansi(color, "\x1b[32m")
+    let yellow = ansi(color, "\x1b[33m")
+    let cyan = ansi(color, "\x1b[36m")
+    let magenta = ansi(color, "\x1b[35m")
+    let dim = ansi(color, "\x1b[2m")
+    let reset = ansi(color, "\x1b[0m")
+
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_str("\n${bold}vein v$VERSION${reset} ${dim}— Semantic Blood Diff (${r.range_label})${reset}\n")
+    out.push_str("  ${green}+${r.added} added${reset}  ${red}-${r.removed} removed${reset}  ${yellow}~${r.modified} modified${reset}  ${cyan}→${r.moved} moved${reset}  ${magenta}!${r.effect_drifts} effect drift${reset}  ${bold}${red}⚠ ${r.breaking_count} breaking${reset}\n")
+
+    if r.cap_drifts.len() > 0 {
+        out.push_str("\n${bold}${red}Manifest Capability Drift:${reset}\n")
+        for cd in r.cap_drifts {
+            out.push_str("  ${cyan}${cd.file}${reset}")
+            if cd.added_caps.len() > 0 {
+                out.push_str("  ${red}+caps: ${std.text.join(cd.added_caps, ", ")}${reset}")
+            }
+            if cd.removed_caps.len() > 0 {
+                out.push_str("  ${green}-caps: ${std.text.join(cd.removed_caps, ", ")}${reset}")
+            }
+            out.push_str("\n")
+        }
+    }
+
+    if r.changes.len() == 0 && r.cap_drifts.len() == 0 {
+        out.push_str("\n${dim}No semantic Blood definition changes found.${reset}\n\n")
+        return out.to_str() ?? ""
+    }
+
+    if r.changes.len() > 0 {
+        out.push_str("\n${bold}Definitions (${r.changes.len()}):${reset}\n")
+        for c in r.changes {
+            let tag = match c.change {
+                .Added => "${green}[ADD ]${reset}"
+                .Removed => "${red}[DEL ]${reset}"
+                .Modified => "${yellow}[MOD ]${reset}"
+                .Moved => "${cyan}[MOVE]${reset}"
+                .SignatureChanged => "${yellow}[SIG ]${reset}"
+                .EffectDrift => "${magenta}[EFF!]${reset}"
+            }
+            let brk = if c.breaking { " ${bold}${red}[BREAKING]${reset}" } else { "" }
+            let loc = if !c.new_file.is_empty() { "${c.new_file}:${c.new_line}" } else { "${c.old_file}:${c.old_line}" }
+            out.push_str("  $tag ${bold}${c.kind.slug()} ${c.name}${reset} ${dim}($loc)${reset}$brk\n")
+
+            if c.change == .Moved {
+                out.push_str("    ${dim}${c.old_file}:${c.old_line} -> ${c.new_file}:${c.new_line}${reset}\n")
+            }
+            if c.added_needs.len() > 0 || c.removed_needs.len() > 0 {
+                out.push_str("    needs: ")
+                if c.added_needs.len() > 0 {
+                    out.push_str("${red}+${std.text.join(c.added_needs, ", +")}${reset} ")
+                }
+                if c.removed_needs.len() > 0 {
+                    out.push_str("${green}-${std.text.join(c.removed_needs, ", -")}${reset}")
+                }
+                out.push_str("\n")
+            }
+            if c.added_fails.len() > 0 || c.removed_fails.len() > 0 {
+                out.push_str("    fails: ")
+                if c.added_fails.len() > 0 {
+                    out.push_str("${red}+${std.text.join(c.added_fails, ", +")}${reset} ")
+                }
+                if c.removed_fails.len() > 0 {
+                    out.push_str("${green}-${std.text.join(c.removed_fails, ", -")}${reset}")
+                }
+                out.push_str("\n")
+            }
+            if c.change == .SignatureChanged || (c.change == .EffectDrift && c.old_sig != c.new_sig) {
+                out.push_str("    ${red}- ${c.old_sig}${reset}\n")
+                out.push_str("    ${green}+ ${c.new_sig}${reset}\n")
+            }
+        }
+    }
+
+    out.push_str("\n")
+    out.to_str() ?? ""
+}
+
+/// Formats a `DiffReport` as Markdown (ready for GitHub PR comments / CI summaries).
+pub fn format_report_markdown(r: DiffReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_str("## Vein Semantic Blood Diff (`${r.range_label}`)\n\n")
+    out.push_str("| Added | Removed | Modified | Moved | Effect Drift | Breaking |\n|---:|---:|---:|---:|---:|---:|\n")
+    out.push_str("| ${r.added} | ${r.removed} | ${r.modified} | ${r.moved} | ${r.effect_drifts} | ${r.breaking_count} |\n")
+
+    if r.cap_drifts.len() > 0 {
+        out.push_str("\n### Manifest Capability Drift\n")
+        for cd in r.cap_drifts {
+            out.push_str("- `${cd.file}`")
+            if cd.added_caps.len() > 0 { out.push_str(" **+caps:** `${std.text.join(cd.added_caps, ", ")}`") }
+            if cd.removed_caps.len() > 0 { out.push_str(" **-caps:** `${std.text.join(cd.removed_caps, ", ")}`") }
+            out.push_str("\n")
+        }
+    }
+
+    if r.changes.len() > 0 {
+        out.push_str("\n### Definition Changes\n")
+        for c in r.changes {
+            let brk = if c.breaking { " **[BREAKING]**" } else { "" }
+            out.push_str("- **`${c.change.slug()}`** `${c.kind.slug()} ${c.name}`$brk\n")
+            if c.added_needs.len() > 0 { out.push_str("  - `needs` added: `${std.text.join(c.added_needs, ", ")}`\n") }
+            if c.removed_needs.len() > 0 { out.push_str("  - `needs` removed: `${std.text.join(c.removed_needs, ", ")}`\n") }
+            if c.added_fails.len() > 0 { out.push_str("  - `fails` added: `${std.text.join(c.added_fails, ", ")}`\n") }
+            if c.removed_fails.len() > 0 { out.push_str("  - `fails` removed: `${std.text.join(c.removed_fails, ", ")}`\n") }
+        }
+    }
+    out.to_str() ?? ""
+}
+
+/// Formats a `DiffReport` as structured JSON.
+pub fn format_report_json(r: DiffReport) -> str {
+    let out = std.bytes.Bytes.with_capacity(2048)
+    out.push_str("{\"tool\":\"vein\",\"version\":")
+    std.json.push_str(mut out, VERSION)
+    out.push_str(",\"range\":")
+    std.json.push_str(mut out, r.range_label)
+    out.push_str(",\"files_scanned\":")
+    out.push_u64(r.files_scanned)
+    out.push_str(",\"added\":")
+    out.push_u64(r.added)
+    out.push_str(",\"removed\":")
+    out.push_u64(r.removed)
+    out.push_str(",\"modified\":")
+    out.push_u64(r.modified)
+    out.push_str(",\"moved\":")
+    out.push_u64(r.moved)
+    out.push_str(",\"effect_drifts\":")
+    out.push_u64(r.effect_drifts)
+    out.push_str(",\"breaking_count\":")
+    out.push_u64(r.breaking_count)
+
+    out.push_str(",\"cap_drifts\":[")
+    let first_c = true
+    for cd in r.cap_drifts {
+        if !first_c { out.push_str(",") }
+        first_c = false
+        out.push_str("{\"file\":")
+        std.json.push_str(mut out, cd.file)
+        out.push_str(",\"added_caps\":")
+        push_str_list_json(mut out, cd.added_caps.view_of())
+        out.push_str(",\"removed_caps\":")
+        push_str_list_json(mut out, cd.removed_caps.view_of())
+        out.push_str("}")
+    }
+
+    out.push_str("],\"changes\":[")
+    let first = true
+    for c in r.changes {
+        if !first { out.push_str(",") }
+        first = false
+        out.push_str("{\"change\":")
+        std.json.push_str(mut out, c.change.slug())
+        out.push_str(",\"kind\":")
+        std.json.push_str(mut out, c.kind.slug())
+        out.push_str(",\"name\":")
+        std.json.push_str(mut out, c.name)
+        out.push_str(",\"old_file\":")
+        std.json.push_str(mut out, c.old_file)
+        out.push_str(",\"new_file\":")
+        std.json.push_str(mut out, c.new_file)
+        out.push_str(",\"breaking\":")
+        out.push_str(if c.breaking { "true" } else { "false" })
+        out.push_str(",\"added_needs\":")
+        push_str_list_json(mut out, c.added_needs.view_of())
+        out.push_str(",\"removed_needs\":")
+        push_str_list_json(mut out, c.removed_needs.view_of())
+        out.push_str(",\"added_fails\":")
+        push_str_list_json(mut out, c.added_fails.view_of())
+        out.push_str(",\"removed_fails\":")
+        push_str_list_json(mut out, c.removed_fails.view_of())
+        out.push_str("}")
+    }
+    out.push_str("]}\n")
+    out.to_str() ?? ""
+}

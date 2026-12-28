@@ -1,0 +1,254 @@
+namespace vein
+
+/// Computes `(added, removed)` between two sorted string lists.
+pub fn diff_str_lists(old_items: [str], new_items: [str]) -> (Vec<str>, Vec<str>) {
+    let old_set: Set<str> = Set.new()
+    for s in old_items { let _ = old_set.insert(s.clone()) }
+    let new_set: Set<str> = Set.new()
+    for s in new_items { let _ = new_set.insert(s.clone()) }
+
+    let added: Vec<str> = []
+    for s in new_items {
+        if !old_set.contains(s) { added.push(s.clone()) }
+    }
+    let removed: Vec<str> = []
+    for s in old_items {
+        if !new_set.contains(s) { removed.push(s.clone()) }
+    }
+    (added, removed)
+}
+
+priv fn def_key(d: BloodDef) -> str {
+    "${d.kind.slug()}:${d.qualified_name}"
+}
+
+/// Computes semantic definition diffs between `old_defs` and `new_defs`.
+priv fn compute_def_diffs(
+    old_defs: [BloodDef],
+    new_defs: [BloodDef],
+    include_tests: bool,
+    effects_only: bool,
+) -> Vec<DefDiff> {
+    let old_map: Map<str, BloodDef> = Map.new()
+    let old_keys: Vec<str> = []
+    for d in old_defs {
+        if !include_tests && d.kind == .Test { continue }
+        let k = def_key(d)
+        if !old_map.contains(k) { old_keys.push(k.clone()) }
+        old_map.insert(k, d.clone())
+    }
+
+    let new_map: Map<str, BloodDef> = Map.new()
+    let new_keys: Vec<str> = []
+    for d in new_defs {
+        if !include_tests && d.kind == .Test { continue }
+        let k = def_key(d)
+        if !new_map.contains(k) { new_keys.push(k.clone()) }
+        new_map.insert(k, d.clone())
+    }
+
+    let diffs: Vec<DefDiff> = []
+
+    // Check added & changed definitions
+    for k in new_keys {
+        let .Some(nd) = new_map.lookup(k) else { continue }
+        match old_map.lookup(k) {
+            .None => {
+                let has_effects = nd.needs.len() > 0 || nd.fails.len() > 0
+                if effects_only && !has_effects { continue }
+                diffs.push(DefDiff {
+                    change: .Added
+                    kind: nd.kind
+                    name: nd.qualified_name.clone()
+                    old_file: ""
+                    new_file: nd.file.clone()
+                    old_line: 0
+                    new_line: nd.line
+                    old_vis: .Bare
+                    new_vis: nd.visibility
+                    old_sig: ""
+                    new_sig: nd.signature.clone()
+                    added_needs: nd.needs.clone()
+                    removed_needs: []
+                    added_fails: nd.fails.clone()
+                    removed_fails: []
+                    breaking: false
+                    body_changed: true
+                })
+            }
+            .Some(od) => {
+                let (add_n, rem_n) = diff_str_lists(od.needs.view_of(), nd.needs.view_of())
+                let (add_f, rem_f) = diff_str_lists(od.fails.view_of(), nd.fails.view_of())
+                let effect_changed = add_n.len() > 0 || rem_n.len() > 0 || add_f.len() > 0 || rem_f.len() > 0
+                let sig_changed = od.signature != nd.signature || od.visibility != nd.visibility
+                let body_changed = od.body_hash != nd.body_hash
+                let moved = od.file != nd.file
+
+                if !effect_changed && !sig_changed && !body_changed && !moved {
+                    continue
+                }
+                if effects_only && !effect_changed {
+                    continue
+                }
+
+                let change = if effect_changed { ChangeKind.EffectDrift }
+                    else if sig_changed { ChangeKind.SignatureChanged }
+                    else if moved && !body_changed { ChangeKind.Moved }
+                    else { ChangeKind.Modified }
+
+                // Breaking if a public item tightened visibility, changed signature, or widened needs/fails
+                let vis_narrowed = od.visibility == .Pub && nd.visibility != .Pub
+                let effects_widened = od.visibility == .Pub && (add_n.len() > 0 || add_f.len() > 0)
+                let breaking = vis_narrowed || effects_widened || (od.visibility == .Pub && sig_changed)
+
+                diffs.push(DefDiff {
+                    change
+                    kind: nd.kind
+                    name: nd.qualified_name.clone()
+                    old_file: od.file.clone()
+                    new_file: nd.file.clone()
+                    old_line: od.line
+                    new_line: nd.line
+                    old_vis: od.visibility
+                    new_vis: nd.visibility
+                    old_sig: od.signature.clone()
+                    new_sig: nd.signature.clone()
+                    added_needs: add_n
+                    removed_needs: rem_n
+                    added_fails: add_f
+                    removed_fails: rem_f
+                    breaking
+                    body_changed
+                })
+            }
+        }
+    }
+
+    // Check removed definitions
+    for k in old_keys {
+        if new_map.contains(k) { continue }
+        let .Some(od) = old_map.lookup(k) else { continue }
+        if effects_only && od.needs.len() == 0 && od.fails.len() == 0 { continue }
+        diffs.push(DefDiff {
+            change: .Removed
+            kind: od.kind
+            name: od.qualified_name.clone()
+            old_file: od.file.clone()
+            new_file: ""
+            old_line: od.line
+            new_line: 0
+            old_vis: od.visibility
+            new_vis: .Bare
+            old_sig: od.signature.clone()
+            new_sig: ""
+            added_needs: []
+            removed_needs: od.needs.clone()
+            added_fails: []
+            removed_fails: od.fails.clone()
+            breaking: od.visibility == .Pub
+            body_changed: true
+        })
+    }
+
+    diffs
+}
+
+/// Runs the full semantic git diff & effect-drift audit for `cfg`.
+pub fn run_vein_diff(cfg: VeinConfig) -> DiffReport needs { std.sys.Fs, std.sys.Process } fails { std.sys.IoError, VeinError } {
+    let abs_root = std.sys.Fs.resolve(cfg.root)?
+    let resolved = VeinConfig { root: abs_root.clone(), ..cfg.clone() }
+    let files = collect_changed_blood_files(resolved)?
+
+    let old_defs: Vec<BloodDef> = []
+    let new_defs: Vec<BloodDef> = []
+    let cap_drifts: Vec<CapDrift> = []
+
+    for rel in files {
+        let old_src = read_git_file(abs_root, cfg.base_ref, rel) ?? ""
+        let new_src = if cfg.staged {
+            read_staged_file(abs_root, rel) ?? ""
+        } else if !cfg.head_ref.is_empty() {
+            read_git_file(abs_root, cfg.head_ref, rel) ?? ""
+        } else {
+            read_worktree_file(abs_root, rel) ?? ""
+        }
+
+        if rel.ends_with("package.blood") || rel.ends_with("workspace.blood") {
+            let old_caps = parse_manifest_caps(old_src)
+            let new_caps = parse_manifest_caps(new_src)
+            let (added_c, removed_c) = diff_str_lists(old_caps.view_of(), new_caps.view_of())
+            if added_c.len() > 0 || removed_c.len() > 0 {
+                cap_drifts.push(CapDrift {
+                    file: rel.clone()
+                    added_caps: added_c
+                    removed_caps: removed_c
+                })
+            }
+            continue
+        }
+
+        if !old_src.is_empty() {
+            for d in move parse_blood_defs(rel, old_src) {
+                old_defs.push(move d)
+            }
+        }
+        if !new_src.is_empty() {
+            for d in move parse_blood_defs(rel, new_src) {
+                new_defs.push(move d)
+            }
+        }
+    }
+
+    let changes = compute_def_diffs(
+        old_defs.view_of(),
+        new_defs.view_of(),
+        cfg.include_tests,
+        cfg.effects_only,
+    )
+
+    let added: u64 = 0
+    let removed: u64 = 0
+    let modified: u64 = 0
+    let moved: u64 = 0
+    let sig_changed: u64 = 0
+    let effect_drifts: u64 = 0
+    let breaking_count: u64 = 0
+
+    for c in changes {
+        match c.change {
+            .Added => added += 1
+            .Removed => removed += 1
+            .Modified => modified += 1
+            .Moved => moved += 1
+            .SignatureChanged => sig_changed += 1
+            .EffectDrift => effect_drifts += 1
+        }
+        if c.breaking { breaking_count += 1 }
+    }
+    for cd in cap_drifts {
+        if cd.added_caps.len() > 0 { breaking_count += 1 }
+    }
+
+    let range_label = if cfg.staged {
+        "HEAD..staged"
+    } else if !cfg.head_ref.is_empty() {
+        "${cfg.base_ref}..${cfg.head_ref}"
+    } else {
+        "${cfg.base_ref}..worktree"
+    }
+
+    DiffReport {
+        root: abs_root
+        range_label
+        files_scanned: files.len()
+        added
+        removed
+        modified
+        moved
+        sig_changed
+        effect_drifts
+        breaking_count
+        changes
+        cap_drifts
+    }
+}

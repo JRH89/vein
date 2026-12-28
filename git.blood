@@ -1,0 +1,86 @@
+namespace vein
+
+priv fn exit_ok(st: std.sys.Exit) -> bool {
+    match st {
+        .Code { code } => code == 0
+        _ => false
+    }
+}
+
+/// Runs a git command in `root` and returns stdout on exit 0.
+priv fn run_git(root: str, args: [str]) -> Option<str> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    for a in args {
+        std.sys.arg(mut cmd, a)
+    }
+    cmd.cwd = root.clone()
+    let res = try std.sys.Process.run_status(cmd)
+    let .Ok(out) = res else { return .None }
+    if !exit_ok(out.status) { return .None }
+    .Some(out.stdout)
+}
+
+/// Collects all changed `.blood` file paths for the requested diff mode.
+pub fn collect_changed_blood_files(cfg: VeinConfig) -> Vec<str> needs { std.sys.Process } fails { VeinError } {
+    let seen: Set<str> = Set.new()
+    let files: Vec<str> = []
+
+    let diff_args: Vec<str> = ["diff", "--name-only"]
+    if cfg.staged {
+        diff_args.push("--cached")
+    } else if !cfg.head_ref.is_empty() {
+        diff_args.push("${cfg.base_ref}..${cfg.head_ref}")
+    } else {
+        diff_args.push(cfg.base_ref.clone())
+    }
+
+    let .Some(out) = run_git(cfg.root, diff_args.view_of()) else {
+        fail VeinError { message: "git diff failed in '${cfg.root}' (is this a git repo with valid refs?)" }
+    }
+    for line in out.lines() {
+        let p = line.trim()
+        if p.ends_with(".blood") && !seen.contains(p) {
+            let _ = seen.insert(p.clone())
+            files.push(p)
+        }
+    }
+
+    // Include untracked `.blood` files when diffing working tree against HEAD
+    if !cfg.staged && cfg.head_ref.is_empty() {
+        if run_git(cfg.root, ["ls-files", "--others", "--exclude-standard"]) is .Some(untracked) {
+            for line in untracked.lines() {
+                let p = line.trim()
+                if p.ends_with(".blood") && !seen.contains(p) {
+                    let _ = seen.insert(p.clone())
+                    files.push(p)
+                }
+            }
+        }
+    }
+
+    files.sort()
+    files
+}
+
+/// Reads a file's content at a git ref (`git show <ref>:<path>`), or `.None` if absent.
+pub fn read_git_file(root: str, git_ref: str, rel_path: str) -> Option<str> needs { std.sys.Process } {
+    run_git(root, ["show", "${git_ref}:${rel_path}"])
+}
+
+/// Reads a file's staged content (`git show :<path>`), or `.None` if absent.
+pub fn read_staged_file(root: str, rel_path: str) -> Option<str> needs { std.sys.Process } {
+    run_git(root, ["show", ":${rel_path}"])
+}
+
+/// Reads a file from the working tree on disk, or `.None` if deleted/absent.
+pub fn read_worktree_file(root: str, rel_path: str) -> Option<str> needs { std.sys.Fs } {
+    let full = std.path.join(root, rel_path)
+    let exists = std.sys.Fs.exists(full) ?? false
+    if !exists { return .None }
+    try {
+        .Some(std.sys.Fs.read_text(full)?)
+    } catch {
+        std.sys.IoError { .. } => .None
+        std.Malformed { .. } => .None
+    }
+}

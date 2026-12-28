@@ -1,0 +1,121 @@
+namespace vein
+
+priv fn extract_id(cur: std.json.Cursor) -> str {
+    let opt_res = try cur.opt_field("id")
+    let .Ok(.Some(id_cur)) = opt_res else { return "null" }
+    if (try id_cur.as_i64()) is .Ok(n) {
+        let s = ""
+        std.text.push_i64(mut s, n)
+        return s
+    }
+    if (try id_cur.as_str()) is .Ok(sv) {
+        let b = std.bytes.Bytes.new()
+        std.json.push_str(mut b, sv)
+        return b.to_str() ?? "null"
+    }
+    "null"
+}
+
+priv fn rpc_ok(id_raw: str, result_json: str) -> str {
+    "{\"jsonrpc\":\"2.0\",\"id\":$id_raw,\"result\":$result_json}\n"
+}
+
+priv fn rpc_err(id_raw: str, code: i64, message: str) -> str {
+    let out = std.bytes.Bytes.with_capacity(128)
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_str(id_raw)
+    out.push_str(",\"error\":{\"code\":")
+    out.push_i64(code)
+    out.push_str(",\"message\":")
+    std.json.push_str(mut out, message)
+    out.push_str("}}\n")
+    out.to_str() ?? ""
+}
+
+priv fn mcp_tool_result(id_raw: str, text: str, is_error: bool) -> str {
+    let out = std.bytes.Bytes.with_capacity(text.len() + 128)
+    out.push_str("{\"jsonrpc\":\"2.0\",\"id\":")
+    out.push_str(id_raw)
+    out.push_str(",\"result\":{\"content\":[{\"type\":\"text\",\"text\":")
+    std.json.push_str(mut out, text)
+    out.push_str("}],\"isError\":")
+    out.push_str(if is_error { "true" } else { "false" })
+    out.push_str("}}\n")
+    out.to_str() ?? ""
+}
+
+pub fn handle_mcp_request(line: str) -> Option<str> needs { std.sys.Fs, std.sys.Process } {
+    let trimmed = line.trim()
+    if trimmed.is_empty() { return .None }
+    let raw = std.bytes.of_str(trimmed)
+    let cur = std.json.Cursor.new(raw.view_of())
+    let id_raw = extract_id(cur)
+
+    let .Ok(.Some(method)) = (try cur.opt_str("method")) else {
+        return .Some(rpc_err(id_raw, -32600, "missing method"))
+    }
+    if method == "notifications/initialized" || method == "notifications/cancelled" { return .None }
+    if method == "ping" { return .Some(rpc_ok(id_raw, "{}")) }
+    if method == "initialize" {
+        return .Some(rpc_ok(id_raw, "{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{}},\"serverInfo\":{\"name\":\"vein\",\"version\":\"$VERSION\"}}"))
+    }
+    if method == "tools/list" {
+        let tools = "{\"tools\":[{\"name\":\"vein_diff\",\"description\":\"Show semantic Blood definition changes, effect/error drift (needs/fails), breaking API changes, and package.blood capability drift across git commits or working tree.\",\"inputSchema\":{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\",\"description\":\"Path to Blood git repository (default: .)\"},\"base_ref\":{\"type\":\"string\",\"description\":\"Base git ref (default: HEAD)\"},\"head_ref\":{\"type\":\"string\",\"description\":\"Optional head git ref (omit for working tree)\"},\"staged\":{\"type\":\"boolean\",\"description\":\"Diff staged changes against HEAD\"},\"effects_only\":{\"type\":\"boolean\",\"description\":\"Only show definitions with needs/fails/caps drift\"}}}}]}"
+        return .Some(rpc_ok(id_raw, tools))
+    }
+    if method == "tools/call" {
+        let .Ok(.Some(params)) = (try cur.opt_field("params")) else {
+            return .Some(rpc_err(id_raw, -32602, "missing params"))
+        }
+        let name = params.str_or("name", "") ?? ""
+        if name != "vein_diff" {
+            return .Some(rpc_err(id_raw, -32601, "unknown tool: $name"))
+        }
+        let args = (try params.opt_field("arguments")).ok() ?? .None
+        let cfg = VeinConfig {
+            root: match args { .Some(a) => a.str_or("path", ".") ?? ".", .None => "." }
+            base_ref: match args { .Some(a) => a.str_or("base_ref", "HEAD") ?? "HEAD", .None => "HEAD" }
+            head_ref: match args { .Some(a) => a.str_or("head_ref", "") ?? "", .None => "" }
+            staged: match args { .Some(a) => a.bool_or("staged", false) ?? false, .None => false }
+            effects_only: match args { .Some(a) => a.bool_or("effects_only", false) ?? false, .None => false }
+            format: .Json
+            color: false
+        }
+        let res = try {
+            let rep = run_vein_diff(cfg)?
+            format_report_json(rep)
+        } catch {
+            VeinError { message } => return .Some(mcp_tool_result(id_raw, message, true))
+            std.sys.IoError { path, kind } => return .Some(mcp_tool_result(id_raw, "io error on $path: $kind", true))
+        }
+        return .Some(mcp_tool_result(id_raw, res, false))
+    }
+    .Some(rpc_err(id_raw, -32601, "method not found: $method"))
+}
+
+pub fn serve_mcp() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let reader = std.io.StdinLineReader.new(std.io.Options {})
+    while true {
+        let next_opt = try {
+            reader.next_line()?
+        } catch {
+            std.sys.IoError { .. } => return 1
+            std.Malformed { .. } => return 1
+            std.io.TooLong { .. } => return 1
+        }
+        match next_opt {
+            .Some(line) => {
+                if handle_mcp_request(line) is .Some(reply) {
+                    let ok = try {
+                        std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str(reply).view_of())?
+                    } catch {
+                        std.sys.IoError { .. } => return 1
+                    }
+                    if !ok { return 0 }
+                }
+            }
+            .None => break
+        }
+    }
+    0
+}

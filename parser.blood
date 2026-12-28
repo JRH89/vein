@@ -1,0 +1,328 @@
+namespace vein
+
+priv fn u64_to_hex(v: u64) -> str {
+    let digits = "0123456789abcdef"
+    let out = std.bytes.Bytes.with_capacity(16)
+    let shift: u64 = 60
+    while true {
+        let nib = (v >> shift) & 15
+        out.push_byte(digits.byte(nib))
+        if shift == 0 { break }
+        shift -= 4
+    }
+    out.to_str() ?? "0000000000000000"
+}
+
+priv fn is_ws(b: u8) -> bool {
+    b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+priv fn is_ident_char(b: u8) -> bool {
+    (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') ||
+        (b >= '0' && b <= '9') || b == '_' || b == '.'
+}
+
+/// Normalizes runs of whitespace to single spaces and trims ends.
+pub fn normalize_ws(s: str) -> str {
+    let bytes = std.bytes.of_str(s)
+    let out = std.bytes.Bytes.with_capacity(bytes.len())
+    let in_ws = true
+    for i in 0..bytes.len() {
+        let b = bytes[i]
+        if is_ws(b) {
+            if !in_ws {
+                out.push_byte(' ')
+                in_ws = true
+            }
+        } else {
+            out.push_byte(b)
+            in_ws = false
+        }
+    }
+    let res = out.to_str() ?? ""
+    res.trim()
+}
+
+/// Extracts comma-separated items from a `keyword { a, b, c }` clause inside a signature.
+pub fn extract_brace_clause(sig: str, keyword: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let needle = "$keyword {"
+    let pos = sig.find(needle) ?? sig.len()
+    if pos >= sig.len() { return out }
+    let start = pos + needle.len()
+    let end = sig.find_from("}", start) ?? sig.len()
+    if end <= start || end >= sig.len() { return out }
+    let bytes = std.bytes.of_str(sig)
+    let inner_b = std.bytes.Bytes.with_capacity(end - start)
+    inner_b.push_bytes(bytes.view_of()[start..end])
+    let inner = inner_b.to_str() ?? ""
+    let parts = inner.split(",")
+    for p in parts {
+        let t = p.trim()
+        if !t.is_empty() {
+            out.push(t)
+        }
+    }
+    out.sort()
+    out
+}
+
+/// Strips a `//` line comment from a single line (respecting string literals).
+priv fn strip_line_comment(line: str) -> str {
+    let bytes = std.bytes.of_str(line)
+    let in_str = false
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b == '"' {
+            in_str = !in_str
+        } else if b == '\\' && in_str && i + 1 < bytes.len() {
+            i += 2
+            continue
+        } else if !in_str && b == '/' && i + 1 < bytes.len() && bytes[i + 1] == '/' {
+            let out = std.bytes.Bytes.with_capacity(i)
+            out.push_bytes(bytes.view_of()[0..i])
+            return out.to_str() ?? ""
+        }
+        i += 1
+    }
+    line.clone()
+}
+
+/// Counts net `{` minus `}` on a line (ignoring strings and comments).
+priv fn brace_delta(line: str) -> i64 {
+    let clean = strip_line_comment(line)
+    let bytes = std.bytes.of_str(clean)
+    let delta: i64 = 0
+    let in_str = false
+    let i: u64 = 0
+    while i < bytes.len() {
+        let b = bytes[i]
+        if b == '"' {
+            in_str = !in_str
+        } else if b == '\\' && in_str && i + 1 < bytes.len() {
+            i += 2
+            continue
+        } else if !in_str {
+            if b == '{' { delta += 1 }
+            else if b == '}' { delta -= 1 }
+        }
+        i += 1
+    }
+    delta
+}
+
+/// Extracts the first identifier (including dotted `Type.method`) after `offset` in `s`.
+priv fn read_name_at(s: str, offset: u64) -> str {
+    let bytes = std.bytes.of_str(s)
+    let i = offset
+    while i < bytes.len() && is_ws(bytes[i]) { i += 1 }
+    if i < bytes.len() && bytes[i] == '"' {
+        // Test name: test "my test"
+        let start = i + 1
+        i = start
+        while i < bytes.len() && bytes[i] != '"' {
+            if bytes[i] == '\\' && i + 1 < bytes.len() { i += 2; continue }
+            i += 1
+        }
+        let b = std.bytes.Bytes.with_capacity(i - start)
+        b.push_bytes(bytes.view_of()[start..i])
+        return b.to_str() ?? ""
+    }
+    let start = i
+    while i < bytes.len() && is_ident_char(bytes[i]) {
+        i += 1
+    }
+    if i <= start { return "" }
+    let b = std.bytes.Bytes.with_capacity(i - start)
+    b.push_bytes(bytes.view_of()[start..i])
+    b.to_str() ?? ""
+}
+
+/// Checks if a trimmed top-level line starts a Blood definition.
+/// Returns `.Some((visibility, kind, name))`.
+priv fn match_def_start(trimmed: str) -> Option<(Visibility, DefKind, str)> {
+    let vis = Visibility.Bare
+    let rest = trimmed.clone()
+
+    if rest.starts_with("pub ") {
+        vis = .Pub
+        let b = std.bytes.of_str(rest)
+        let nb = std.bytes.Bytes.with_capacity(b.len() - 4)
+        nb.push_bytes(b.view_of()[4..b.len()])
+        rest = (nb.to_str() ?? "").trim()
+    } else if rest.starts_with("priv ") {
+        vis = .Priv
+        let b = std.bytes.of_str(rest)
+        let nb = std.bytes.Bytes.with_capacity(b.len() - 5)
+        nb.push_bytes(b.view_of()[5..b.len()])
+        rest = (nb.to_str() ?? "").trim()
+    }
+
+    if rest.starts_with("linear ") {
+        let b = std.bytes.of_str(rest)
+        let nb = std.bytes.Bytes.with_capacity(b.len() - 7)
+        nb.push_bytes(b.view_of()[7..b.len()])
+        rest = (nb.to_str() ?? "").trim()
+    } else if rest.starts_with("shareable ") {
+        let b = std.bytes.of_str(rest)
+        let nb = std.bytes.Bytes.with_capacity(b.len() - 10)
+        nb.push_bytes(b.view_of()[10..b.len()])
+        rest = (nb.to_str() ?? "").trim()
+    }
+
+    if rest.starts_with("fn ") { return .Some((vis, .Fn, read_name_at(rest, 3))) }
+    if rest.starts_with("struct ") { return .Some((vis, .Struct, read_name_at(rest, 7))) }
+    if rest.starts_with("enum ") { return .Some((vis, .Enum, read_name_at(rest, 5))) }
+    if rest.starts_with("trait ") { return .Some((vis, .Trait, read_name_at(rest, 6))) }
+    if rest.starts_with("service ") { return .Some((vis, .Service, read_name_at(rest, 8))) }
+    if rest.starts_with("layer ") { return .Some((vis, .Layer, read_name_at(rest, 6))) }
+    if rest.starts_with("bundle ") { return .Some((vis, .Bundle, read_name_at(rest, 7))) }
+    if rest.starts_with("const ") { return .Some((vis, .Const, read_name_at(rest, 6))) }
+    if rest.starts_with("type ") { return .Some((vis, .TypeAlias, read_name_at(rest, 5))) }
+    if rest.starts_with("test \"") { return .Some((vis, .Test, read_name_at(rest, 5))) }
+    .None
+}
+
+/// Extracts header signature up to the body `{` (skipping `needs { ... }`, `fails { ... }`, `ensures { ... }`).
+priv fn extract_signature(full_def: str, kind: DefKind) -> str {
+    if kind == .Const || kind == .TypeAlias || kind == .Bundle {
+        let first_nl = full_def.find("\n") ?? full_def.len()
+        let b = std.bytes.of_str(full_def)
+        let sb = std.bytes.Bytes.with_capacity(first_nl)
+        sb.push_bytes(b.view_of()[0..first_nl])
+        return normalize_ws(sb.to_str() ?? "")
+    }
+    let norm = normalize_ws(full_def)
+    let bytes = std.bytes.of_str(norm)
+    let i: u64 = 0
+    while i < bytes.len() {
+        if bytes[i] == '{' {
+            // Check if preceded by `needs `, `fails `, `ensures `, or `from `
+            let prefix_b = std.bytes.Bytes.with_capacity(i)
+            prefix_b.push_bytes(bytes.view_of()[0..i])
+            let prefix = (prefix_b.to_str() ?? "").trim()
+            if prefix.ends_with("needs") || prefix.ends_with("fails") ||
+                prefix.ends_with("ensures") || prefix.ends_with("from") {
+                // Skip balanced `{ ... }`
+                let d: u64 = 1
+                i += 1
+                while i < bytes.len() && d > 0 {
+                    if bytes[i] == '{' { d += 1 }
+                    else if bytes[i] == '}' { d -= 1 }
+                    i += 1
+                }
+                continue
+            }
+            return prefix
+        }
+        i += 1
+    }
+    norm
+}
+
+/// Parses all top-level Blood definitions in a source file.
+pub fn parse_blood_defs(file: str, src: str) -> Vec<BloodDef> {
+    let defs: Vec<BloodDef> = []
+    let lines = src.lines()
+    let n = lines.len()
+    let current_ns = ""
+    let depth: i64 = 0
+    let i: u64 = 0
+
+    while i < n {
+        let line = lines[i]
+        let clean = strip_line_comment(line)
+        let trimmed = clean.trim()
+
+        if depth == 0 && trimmed.starts_with("namespace ") {
+            current_ns = read_name_at(trimmed, 10)
+            i += 1
+            continue
+        }
+
+        if depth == 0 {
+            if match_def_start(trimmed) is .Some((vis, kind, name)) && !name.is_empty() {
+                let start_line = i + 1
+                let buf = std.bytes.Bytes.with_capacity(256)
+                buf.push_str(clean)
+                let d = brace_delta(line)
+                let saw_brace = clean.contains("{")
+                let j = i + 1
+
+                if kind == .Const || kind == .TypeAlias || kind == .Bundle {
+                    while j < n && d > 0 {
+                        buf.push_str("\n")
+                        buf.push_str(strip_line_comment(lines[j]))
+                        d += brace_delta(lines[j])
+                        j += 1
+                    }
+                } else {
+                    // Collect multi-line header until first `{` (unless single-line bodiless `;`)
+                    while j < n && !saw_brace && !clean.ends_with(";") {
+                        let cl = strip_line_comment(lines[j])
+                        buf.push_str("\n")
+                        buf.push_str(cl)
+                        if cl.contains("{") { saw_brace = true }
+                        d += brace_delta(lines[j])
+                        j += 1
+                    }
+                    while j < n && d > 0 {
+                        buf.push_str("\n")
+                        buf.push_str(strip_line_comment(lines[j]))
+                        d += brace_delta(lines[j])
+                        j += 1
+                    }
+                }
+
+                let full_text = buf.to_str() ?? ""
+                let sig = extract_signature(full_text, kind)
+                let needs = extract_brace_clause(sig, "needs")
+                let fails = extract_brace_clause(sig, "fails")
+                let norm_full = normalize_ws(full_text)
+                let body_hash = u64_to_hex(std.hash.xxh64(std.bytes.of_str(norm_full).view_of(), 0x5645_494eu64))
+                let qname = if current_ns.is_empty() { name.clone() } else { "${current_ns}.${name}" }
+
+                defs.push(BloodDef {
+                    kind
+                    name
+                    qualified_name: qname
+                    file: file.clone()
+                    line: start_line
+                    visibility: vis
+                    signature: sig
+                    needs
+                    fails
+                    body_hash
+                })
+                i = j
+                depth = 0
+                continue
+            }
+        }
+
+        depth += brace_delta(line)
+        if depth < 0 { depth = 0 }
+        i += 1
+    }
+
+    defs
+}
+
+/// Extracts declared capability tokens from a `package.blood` or `workspace.blood` manifest.
+pub fn parse_manifest_caps(src: str) -> Vec<str> {
+    let known = [".Fs", ".Net", ".Process", ".Env", ".Stdio", ".Tty", ".Clock", ".Random", ".Db", ".Scheduler", "allow_ffi", "allow_callbacks"]
+    let found: Vec<str> = []
+    let clean_lines: Vec<str> = []
+    for line in src.lines() {
+        clean_lines.push(strip_line_comment(line))
+    }
+    let clean = std.text.join(clean_lines, "\n")
+    for cap in known {
+        if clean.contains(cap) {
+            found.push(cap.clone())
+        }
+    }
+    found.sort()
+    found
+}

@@ -1,0 +1,154 @@
+namespace vein
+
+@derive(Copy, Eq)
+priv enum Cmd {
+    Diff
+    Mcp
+    Help
+    Version
+}
+
+priv struct Parsed {
+    cmd: Cmd = .Diff
+    cfg: VeinConfig = VeinConfig {}
+}
+
+priv fn help_text() -> str {
+    let out = std.bytes.Bytes.with_capacity(1024)
+    out.push_str("vein v$VERSION — Semantic Git Diff & Effect-Drift Auditor for Blood\n\n")
+    out.push_str("USAGE:\n")
+    out.push_str("  vein [BASE..HEAD] [OPTIONS]   Show Blood changes by definition, effect drift, and caps\n")
+    out.push_str("  vein mcp                      Start the MCP stdio server for coding agents\n\n")
+    out.push_str("OPTIONS:\n")
+    out.push_str("  --path <DIR>          Path to Blood git repository (default: .)\n")
+    out.push_str("  --staged              Diff staged index changes against HEAD\n")
+    out.push_str("  --effects-only        Only show definitions with needs/fails/caps drift\n")
+    out.push_str("  --breaking            Exit 1 if any breaking API change or new capability is detected\n")
+    out.push_str("  --no-tests            Hide `test \"...\"` definition changes\n")
+    out.push_str("  --markdown            Emit Markdown report (for PR comments / CI summaries)\n")
+    out.push_str("  --json                Emit structured JSON report\n")
+    out.push_str("  --no-color            Disable ANSI colors\n")
+    out.push_str("  -h, --help            Show this help\n")
+    out.push_str("  -V, --version         Show version\n")
+    out.to_str() ?? ""
+}
+
+pub fn parse_args(args: [str], default_color: bool) -> Parsed fails { VeinError } {
+    let root = "."
+    let base_ref = "HEAD"
+    let head_ref = ""
+    let staged = false
+    let effects_only = false
+    let breaking_fail = false
+    let include_tests = true
+    let format = OutputFormat.Text
+    let color = default_color
+
+    let i: u64 = 0
+    if args.len() > 0 {
+        if args[0] == "mcp" { return Parsed { cmd: .Mcp } }
+        if args[0] == "help" || args[0] == "-h" || args[0] == "--help" { return Parsed { cmd: .Help } }
+        if args[0] == "version" || args[0] == "-V" || args[0] == "--version" { return Parsed { cmd: .Version } }
+    }
+
+    while i < args.len() {
+        let a = args[i]
+        if a == "-h" || a == "--help" { return Parsed { cmd: .Help } }
+        else if a == "-V" || a == "--version" { return Parsed { cmd: .Version } }
+        else if a == "--staged" || a == "--cached" { staged = true }
+        else if a == "--effects-only" { effects_only = true }
+        else if a == "--breaking" { breaking_fail = true }
+        else if a == "--no-tests" { include_tests = false }
+        else if a == "--json" { format = .Json; color = false }
+        else if a == "--markdown" || a == "--md" { format = .Markdown; color = false }
+        else if a == "--no-color" { color = false }
+        else if a == "--path" || a == "-C" {
+            i += 1
+            if i >= args.len() { fail VeinError { message: "$a requires a directory path" } }
+            root = args[i].clone()
+        } else if a.starts_with("-") {
+            fail VeinError { message: "unknown option '$a' (try `vein --help`)" }
+        } else {
+            let dots = a.find("..") ?? a.len()
+            if dots < a.len() {
+                let bytes = std.bytes.of_str(a)
+                let b1 = std.bytes.Bytes.with_capacity(dots)
+                b1.push_bytes(bytes.view_of()[0..dots])
+                let b2 = std.bytes.Bytes.with_capacity(bytes.len() - (dots + 2))
+                b2.push_bytes(bytes.view_of()[(dots + 2)..bytes.len()])
+                base_ref = b1.to_str() ?? "HEAD"
+                head_ref = b2.to_str() ?? "HEAD"
+                if head_ref.is_empty() { head_ref = "HEAD" }
+            } else {
+                base_ref = a.clone()
+            }
+        }
+        i += 1
+    }
+
+    Parsed {
+        cmd: .Diff
+        cfg: VeinConfig {
+            root
+            base_ref
+            head_ref
+            staged
+            effects_only
+            breaking_fail
+            include_tests
+            format
+            color
+        }
+    }
+}
+
+priv fn write_stdout(s: str) needs { std.sys.Stdio } {
+    try {
+        let _ = std.sys.Stdio.write_out_or_broken_pipe(std.bytes.of_str(s).view_of())?
+    } catch {
+        std.sys.IoError { kind, .. } => std.sys.Stdio.eprintln("vein: stdout error: $kind")
+    }
+}
+
+pub fn main() -> u8 needs { std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio } {
+    let no_color = std.sys.Env.var("NO_COLOR").is_some()
+    let default_color = !no_color && std.sys.Stdio.is_tty(1)
+    let args = std.os.args()
+
+    let parsed = try {
+        parse_args(args.view_of(), default_color)?
+    } catch {
+        VeinError { message } => {
+            std.sys.Stdio.eprintln("vein: $message")
+            return 2
+        }
+    }
+
+    match parsed.cmd {
+        .Help => { write_stdout(help_text()); 0 }
+        .Version => { write_stdout("vein $VERSION\n"); 0 }
+        .Mcp => serve_mcp()
+        .Diff => {
+            try {
+                let rep = run_vein_diff(parsed.cfg)?
+                let out = match parsed.cfg.format {
+                    .Json => format_report_json(rep)
+                    .Markdown => format_report_markdown(rep)
+                    .Text => format_report_text(rep, parsed.cfg.color)
+                }
+                write_stdout(out)
+                if parsed.cfg.breaking_fail && rep.breaking_count > 0 { return 1 }
+                0
+            } catch {
+                VeinError { message } => {
+                    std.sys.Stdio.eprintln("vein: $message")
+                    2
+                }
+                std.sys.IoError { path, kind } => {
+                    std.sys.Stdio.eprintln("vein: io error on '$path': $kind")
+                    2
+                }
+            }
+        }
+    }
+}
