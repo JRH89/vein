@@ -14,9 +14,17 @@
 
 *Instead of noisy line-by-line `git diff`, `vein` diffs Blood repositories by definition and immediately flags typed effect & error drift, breaking public API changes, moved functions, and `package.blood` capability expansion.*
 
-[Website](https://jrh89.github.io/vein/) · [Install](#install) · [Quick Start](#quick-start) · [CI Gate](#github-actions-ci) · [MCP Server](#mcp-server-vein-mcp) · [CLI Reference](#cli-reference)
+[Website](https://jrh89.github.io/vein/) · [Demo](#demo) · [Install](#install) · [Quick Start](#quick-start) · [CI Gate](#github-actions-ci) · [MCP Server](#mcp-server-vein-mcp) · [CLI Reference](#cli-reference)
 
 </div>
+
+---
+
+## Demo
+
+![Vein Demo](docs/assets/vein-preview.gif)
+
+*Full 1080p launch video with audio: [`docs/assets/vein-demo.mp4`](docs/assets/vein-demo.mp4) · [Watch on landing page](https://jrh89.github.io/vein/#demo)*
 
 ---
 
@@ -186,6 +194,18 @@ blood check
 blood lint
 blood build -o vein
 ```
+
+## Blood DevTools Suite
+
+Part of a pure-Blood, zero-dependency developer tooling suite:
+
+| Tool | Role | Links |
+|---|---|---|
+| **[lancet](https://jrh89.github.io/lancet/)** | Incremental mutation testing, interactive TUI & MCP server | [Website](https://jrh89.github.io/lancet/) · [GitHub](https://github.com/JRH89/lancet) · [blood.so](https://blood.so/project/jrh89--lancet/) |
+| **[vein](https://jrh89.github.io/vein/)** *(this repo)* | Semantic Git diff, effect-drift auditor, CI gate & MCP server | [Website](https://jrh89.github.io/vein/) · [GitHub](https://github.com/JRH89/vein) · [blood.so](https://blood.so/project/jrh89--vein/) |
+| **[serum](https://jrh89.github.io/serum/)** | Static API docs, effect-map & `llms.txt` generator | [Website](https://jrh89.github.io/serum/) · [GitHub](https://github.com/JRH89/serum) · [blood.so](https://blood.so/project/jrh89--serum/) |
+
+---
 
 ## License
 
