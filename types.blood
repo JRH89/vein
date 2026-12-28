@@ -1,6 +1,6 @@
 namespace vein
 
-pub const VERSION: str = "1.0.0"
+pub const VERSION: str = "1.0.1"
 
 @derive(Show)
 pub struct VeinError {

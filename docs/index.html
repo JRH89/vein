@@ -1,0 +1,1378 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>vein — Semantic Git Diff &amp; Effect-Drift Auditor for Blood</title>
+  <meta name="description" content="Semantic Git diff, typed effect &amp; error drift auditor, breaking API CI gate, and MCP server for the Blood programming language. Written in pure, dependency-free Blood." />
+  <meta property="og:title" content="vein — Semantic Git Diff &amp; Effect-Drift Auditor for Blood" />
+  <meta property="og:description" content="Diff Blood repositories by definition, flag needs/fails effect drift and manifest capability expansion, gate CI with --breaking, and serve agents via vein mcp." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://jrh89.github.io/vein/" />
+  <meta property="og:image" content="https://jrh89.github.io/vein/assets/social-preview.png" />
+  <meta property="og:image:width" content="1280" />
+  <meta property="og:image:height" content="640" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:image" content="https://jrh89.github.io/vein/assets/social-preview.png" />
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='-60 -75 120 150'%3E%3Cpath d='M0 -68 C0 -68 -44 6 -44 30 C-44 54 -24 70 0 70 C24 70 44 54 44 30 C44 6 0 -68 0 -68 Z' fill='%23e11d48'/%3E%3Cpath d='M0 52 L0 6 M0 24 L-20 4 M0 12 L22 -10 M0 6 L-12 -18' stroke='%23ffffff' stroke-width='9' stroke-linecap='round' fill='none'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #070709;
+      --bg-elev: #0e0e13;
+      --card: rgba(16, 16, 22, 0.84);
+      --border: rgba(255, 255, 255, 0.08);
+      --border-hi: rgba(225, 29, 72, 0.45);
+      --crimson: #e11d48;
+      --rose: #fb7185;
+      --blood: #9f1239;
+      --magenta: #e879f9;
+      --emerald: #10b981;
+      --cyan: #22d3ee;
+      --amber: #f59e0b;
+      --white: #fafafa;
+      --zinc300: #d4d4d8;
+      --zinc400: #a1a1aa;
+      --zinc500: #71717a;
+      --sans: 'Inter', system-ui, -apple-system, sans-serif;
+      --mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html {
+      scroll-behavior: smooth;
+      background: var(--bg);
+      color: var(--white);
+      font-family: var(--sans);
+      scrollbar-width: none;
+    }
+    html::-webkit-scrollbar, body::-webkit-scrollbar { display: none; }
+    @media (pointer: fine) {
+      html, body, a, button, input, .card, .mut-tab, .sim-btn, .copy-btn { cursor: none !important; }
+    }
+
+    /* Full-screen FX canvas for blood splashes & droplet trails */
+    #fx-canvas {
+      position: fixed;
+      inset: 0;
+      width: 100vw;
+      height: 100vh;
+      pointer-events: none;
+      z-index: 9998;
+    }
+
+    /* Custom Glossy Blood Drop Cursor */
+    #blood-cursor {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 30px;
+      height: 38px;
+      pointer-events: none;
+      z-index: 10000;
+      transform: translate(-50%, -20%);
+      filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.85));
+      transition: width 0.14s ease, height 0.14s ease, filter 0.14s ease;
+      will-change: transform;
+    }
+    #blood-cursor.hovering {
+      width: 38px;
+      height: 48px;
+      filter: drop-shadow(0 0 18px rgba(251, 113, 133, 1));
+    }
+    #blood-cursor.clicking {
+      width: 24px;
+      height: 30px;
+    }
+    @media (pointer: coarse) {
+      #blood-cursor { display: none; }
+    }
+
+    /* Custom Syringe-Tube Scrollbar */
+    #syringe-nav {
+      position: fixed;
+      right: 4px;
+      top: 8px;
+      bottom: 8px;
+      z-index: 9990;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      user-select: none;
+      padding: 0;
+    }
+    .syr-plunger-cap {
+      width: 18px;
+      height: 4px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, #52525b, #e4e4e7 45%, #71717a);
+      box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+      position: relative;
+      z-index: 3;
+      flex-shrink: 0;
+      transition: transform 0.08s linear;
+    }
+    .syr-rod {
+      width: 3.5px;
+      height: 16px;
+      background: linear-gradient(90deg, #3f3f46, #d4d4d8 50%, #52525b);
+      margin-bottom: -1px;
+      position: relative;
+      z-index: 2;
+      flex-shrink: 0;
+    }
+    .syr-flange {
+      width: 22px;
+      height: 4px;
+      border-radius: 2px;
+      background: linear-gradient(90deg, rgba(255,255,255,0.18), rgba(255,255,255,0.55), rgba(255,255,255,0.18));
+      border: 1px solid rgba(255,255,255,0.22);
+      z-index: 4;
+      flex-shrink: 0;
+    }
+    .syr-barrel {
+      position: relative;
+      width: 13px;
+      flex: 1;
+      min-height: 120px;
+      border-radius: 3px 3px 5px 5px;
+      background: linear-gradient(90deg,
+        rgba(255, 255, 255, 0.14) 0%,
+        rgba(255, 255, 255, 0.03) 30%,
+        rgba(255, 255, 255, 0.02) 70%,
+        rgba(255, 255, 255, 0.15) 100%);
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      box-shadow:
+        inset 0 0 8px rgba(0, 0, 0, 0.7),
+        0 0 18px rgba(225, 29, 72, 0.22);
+      overflow: hidden;
+    }
+    .syr-liquid {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 8%;
+      background: linear-gradient(180deg, #fb7185 0%, #e11d48 16%, #9f1239 75%, #4c0519 100%);
+      box-shadow: 0 0 14px rgba(225, 29, 72, 0.85);
+      transition: height 0.08s linear;
+    }
+    .syr-liquid::before {
+      content: "";
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: 3px;
+      background: radial-gradient(ellipse at 50% 0%, rgba(255, 228, 230, 0.85), rgba(251, 113, 133, 0.2) 70%);
+    }
+    .syr-stopper {
+      position: absolute;
+      left: 1px;
+      right: 1px;
+      height: 5px;
+      border-radius: 1.5px;
+      background: linear-gradient(180deg, #27272a, #09090b 50%, #3f3f46);
+      border-top: 1px solid rgba(255,255,255,0.22);
+      border-bottom: 1px solid rgba(225,29,72,0.5);
+      bottom: 8%;
+      z-index: 3;
+      transition: bottom 0.08s linear;
+    }
+    .syr-ticks {
+      position: absolute;
+      inset: 8px 0;
+      pointer-events: none;
+      z-index: 4;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .syr-tick {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 2px;
+      padding-right: 1px;
+    }
+    .syr-tick-line { height: 1px; background: rgba(255, 255, 255, 0.55); }
+    .syr-tick.major .syr-tick-line { width: 7px; background: rgba(255, 255, 255, 0.88); height: 1.5px; }
+    .syr-tick.minor .syr-tick-line { width: 4px; background: rgba(255, 255, 255, 0.42); }
+    .syr-tick-lbl { display: none; }
+    .syr-hub {
+      width: 7px;
+      height: 7px;
+      background: linear-gradient(90deg, #52525b, #e4e4e7 45%, #3f3f46);
+      border-radius: 0 0 2px 2px;
+      flex-shrink: 0;
+    }
+    .syr-needle {
+      width: 2px;
+      height: 20px;
+      background: linear-gradient(180deg, #e4e4e7, #71717a 80%, #fb7185);
+      clip-path: polygon(0 0, 100% 0, 100% 82%, 0 100%);
+      flex-shrink: 0;
+    }
+    .syr-drip {
+      width: 5px;
+      height: 7px;
+      margin-top: -1px;
+      background: radial-gradient(circle at 35% 35%, #fda4af, #e11d48 60%, #881337);
+      border-radius: 50% 50% 50% 50% / 65% 65% 35% 35%;
+      box-shadow: 0 0 8px rgba(225, 29, 72, 0.9);
+      flex-shrink: 0;
+      animation: syr-drip-pulse 2.2s ease-in-out infinite;
+    }
+    @keyframes syr-drip-pulse {
+      0%, 100% { transform: scale(0.85) translateY(0); opacity: 0.85; }
+      50% { transform: scale(1.15) translateY(2px); opacity: 1; }
+    }
+    .syr-pct { display: none; }
+    @media (max-width: 760px) {
+      #syringe-nav { display: none; }
+    }
+
+    /* Blood Puddle Hover Effects */
+    .puddle-target {
+      position: relative;
+      overflow: hidden;
+      isolation: isolate;
+    }
+    .puddle-target::after {
+      content: "";
+      position: absolute;
+      left: var(--mx, 50%);
+      top: var(--my, 50%);
+      width: 0;
+      height: 0;
+      border-radius: 47% 53% 62% 38% / 44% 56% 44% 56%;
+      background: radial-gradient(circle at 42% 38%,
+        rgba(251, 113, 133, 0.34) 0%,
+        rgba(225, 29, 72, 0.28) 38%,
+        rgba(136, 19, 55, 0.22) 70%,
+        transparent 100%);
+      transform: translate(-50%, -50%);
+      opacity: 0;
+      pointer-events: none;
+      z-index: -1;
+      transition: width 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  height 0.45s cubic-bezier(0.22, 1, 0.36, 1),
+                  opacity 0.32s ease;
+    }
+    .puddle-target:hover::after {
+      width: 420px;
+      height: 360px;
+      opacity: 1;
+    }
+    .btn.puddle-target:hover::after,
+    .sim-btn.puddle-target:hover::after,
+    .mut-tab.puddle-target:hover::after {
+      width: 240px;
+      height: 180px;
+    }
+
+    body {
+      min-height: 100vh;
+      overflow-x: hidden;
+      background:
+        radial-gradient(ellipse 80% 50% at 50% -10%, rgba(225, 29, 72, 0.22), transparent 60%),
+        radial-gradient(ellipse 45% 35% at 85% 35%, rgba(225, 29, 72, 0.10), transparent 65%),
+        radial-gradient(ellipse 40% 30% at 12% 70%, rgba(16, 185, 129, 0.07), transparent 65%),
+        var(--bg);
+      line-height: 1.6;
+    }
+
+    body::before {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+      background-image:
+        linear-gradient(to right, rgba(255, 255, 255, 0.025) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(255, 255, 255, 0.025) 1px, transparent 1px);
+      background-size: 56px 56px;
+      mask-image: radial-gradient(circle at 50% 30%, black 35%, transparent 90%);
+    }
+
+    .wrap { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 0 48px 0 24px; }
+
+    /* Nav */
+    nav {
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      background: rgba(7, 7, 9, 0.72);
+      border-bottom: 1px solid var(--border);
+    }
+    .nav-inner {
+      max-width: 1180px;
+      margin: 0 auto;
+      padding: 14px 48px 14px 24px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 20px;
+    }
+    .brand {
+      display: inline-flex;
+      align-items: center;
+      gap: 12px;
+      text-decoration: none;
+      color: var(--white);
+      font-weight: 900;
+      font-size: 22px;
+      letter-spacing: -0.8px;
+    }
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: linear-gradient(145deg, rgba(225, 29, 72, 0.25), rgba(20, 20, 26, 0.95));
+      border: 1px solid rgba(225, 29, 72, 0.5);
+      display: grid;
+      place-items: center;
+      box-shadow: 0 0 20px rgba(225, 29, 72, 0.35);
+    }
+    .nav-links { display: flex; align-items: center; gap: 26px; }
+    .nav-links a {
+      color: var(--zinc400);
+      text-decoration: none;
+      font-size: 14px;
+      font-weight: 500;
+      transition: color 0.18s;
+    }
+    .nav-links a:hover { color: var(--white); }
+    .nav-cta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--white);
+      background: linear-gradient(135deg, var(--crimson), var(--blood));
+      padding: 8px 16px;
+      border-radius: 999px;
+      text-decoration: none;
+      box-shadow: 0 0 24px rgba(225, 29, 72, 0.4);
+      transition: transform 0.16s, box-shadow 0.16s;
+    }
+    .nav-cta:hover { transform: translateY(-1px); box-shadow: 0 0 32px rgba(225, 29, 72, 0.65); }
+
+    /* Hero */
+    .hero {
+      position: relative;
+      padding: 84px 0 64px;
+      text-align: center;
+    }
+    .ecg-bg {
+      position: absolute;
+      left: 0;
+      right: 0;
+      top: 170px;
+      width: 100%;
+      height: 110px;
+      opacity: 0.28;
+      pointer-events: none;
+      overflow: hidden;
+    }
+    .ecg-path {
+      stroke: var(--crimson);
+      stroke-width: 2.2;
+      fill: none;
+      filter: drop-shadow(0 0 10px rgba(225, 29, 72, 0.9));
+      stroke-dasharray: 1600;
+      stroke-dashoffset: 1600;
+      animation: ecg-draw 4.2s linear infinite;
+    }
+    @keyframes ecg-draw {
+      0% { stroke-dashoffset: 1600; opacity: 0.2; }
+      15% { opacity: 1; }
+      85% { opacity: 1; }
+      100% { stroke-dashoffset: 0; opacity: 0.15; }
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      color: var(--rose);
+      background: rgba(225, 29, 72, 0.12);
+      border: 1px solid rgba(225, 29, 72, 0.35);
+      padding: 6px 16px;
+      border-radius: 999px;
+      margin-bottom: 26px;
+    }
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--crimson);
+      box-shadow: 0 0 12px var(--crimson);
+      animation: pulse 1.8s ease-in-out infinite;
+    }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.45); opacity: 0.55; }
+    }
+
+    h1 {
+      font-size: clamp(44px, 7vw, 82px);
+      font-weight: 900;
+      letter-spacing: -0.04em;
+      line-height: 1.02;
+      max-width: 920px;
+      margin: 0 auto 22px;
+    }
+    .grad-crimson {
+      background: linear-gradient(110deg, #ffffff 10%, #fb7185 52%, #e11d48 95%);
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+    .hero-sub {
+      font-size: clamp(17px, 2.2vw, 21px);
+      color: var(--zinc400);
+      max-width: 720px;
+      margin: 0 auto 36px;
+      font-weight: 400;
+    }
+    .hero-sub strong { color: var(--zinc300); font-weight: 600; }
+
+    .hero-actions {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 14px;
+      margin-bottom: 44px;
+    }
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 13px 24px;
+      border-radius: 12px;
+      font-weight: 700;
+      font-size: 15px;
+      text-decoration: none;
+      cursor: pointer;
+      border: 1px solid transparent;
+      transition: all 0.18s;
+      font-family: var(--sans);
+    }
+    .btn-primary {
+      background: linear-gradient(135deg, var(--crimson), #be123c);
+      color: var(--white);
+      box-shadow: 0 8px 30px rgba(225, 29, 72, 0.42);
+    }
+    .btn-primary:hover { transform: translateY(-2px); box-shadow: 0 12px 38px rgba(225, 29, 72, 0.62); }
+    .btn-ghost {
+      background: rgba(255, 255, 255, 0.04);
+      border-color: rgba(255, 255, 255, 0.14);
+      color: var(--white);
+    }
+    .btn-ghost:hover { background: rgba(255, 255, 255, 0.08); border-color: rgba(255, 255, 255, 0.28); }
+
+    /* Interactive Vein Semantic Diff Simulator */
+    .sim-shell {
+      max-width: 980px;
+      margin: 0 auto;
+      text-align: left;
+      background: rgba(12, 12, 16, 0.94);
+      border: 1.5px solid rgba(225, 29, 72, 0.42);
+      border-radius: 18px;
+      overflow: hidden;
+      box-shadow: 0 30px 90px rgba(0, 0, 0, 0.72), 0 0 60px rgba(225, 29, 72, 0.16);
+    }
+    .term-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 18px;
+      background: #15151c;
+      border-bottom: 1px solid var(--border);
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    .dots { display: flex; gap: 8px; }
+    .dot { width: 11px; height: 11px; border-radius: 50%; }
+    .term-title { font-family: var(--mono); font-size: 13px; color: var(--zinc400); }
+    .sim-controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    .sim-btn {
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 700;
+      padding: 6px 12px;
+      border-radius: 8px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: var(--zinc300);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .sim-btn:hover { border-color: var(--rose); color: var(--white); }
+    .sim-btn.active { background: rgba(225, 29, 72, 0.22); border-color: var(--crimson); color: var(--rose); }
+    .sim-btn.gate-btn.active { background: rgba(225, 29, 72, 0.30); border-color: #fb7185; color: #fff; }
+
+    .sim-body { padding: 22px 24px 24px; font-family: var(--mono); font-size: 13.5px; }
+    .cmd-row { font-size: 15px; font-weight: 700; margin-bottom: 14px; display: flex; align-items: center; gap: 10px; }
+    .cmd-row .p { color: var(--rose); }
+
+    .cap-banner {
+      background: rgba(225, 29, 72, 0.10);
+      border: 1px solid rgba(225, 29, 72, 0.34);
+      border-radius: 10px;
+      padding: 10px 14px;
+      margin-bottom: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 12.5px;
+    }
+    .cap-banner strong { color: var(--rose); }
+
+    .def-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; }
+    .def-item {
+      background: #121218;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+      transition: opacity 0.2s, border-color 0.2s;
+    }
+    .def-item.highlight {
+      border-color: rgba(225, 29, 72, 0.45);
+      background: rgba(225, 29, 72, 0.06);
+    }
+    .def-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 6px;
+    }
+    .def-left { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tag {
+      font-size: 11.5px;
+      font-weight: 800;
+      padding: 2px 7px;
+      border-radius: 6px;
+    }
+    .tag-eff { color: var(--magenta); background: rgba(217, 70, 239, 0.15); border: 1px solid rgba(217, 70, 239, 0.38); }
+    .tag-add { color: #34d399; background: rgba(16, 185, 129, 0.15); border: 1px solid rgba(16, 185, 129, 0.35); }
+    .tag-move { color: var(--cyan); background: rgba(34, 211, 238, 0.14); border: 1px solid rgba(34, 211, 238, 0.35); }
+    .tag-mod { color: var(--amber); background: rgba(245, 158, 11, 0.14); border: 1px solid rgba(245, 158, 11, 0.35); }
+    .tag-brk { color: var(--rose); background: rgba(225, 29, 72, 0.2); border: 1px solid rgba(225, 29, 72, 0.5); font-size: 11px; }
+    .def-loc { color: var(--zinc500); font-size: 12px; }
+    .def-detail { font-size: 12.5px; color: var(--zinc300); margin-top: 4px; }
+    .diff-del { background: rgba(225, 29, 72, 0.18); color: #fda4af; padding: 4px 10px; border-radius: 6px; margin-top: 6px; font-size: 12px; }
+    .diff-add { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; padding: 4px 10px; border-radius: 6px; margin-top: 4px; font-size: 12px; }
+
+    .status-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      background: #14141b;
+      border: 1px solid rgba(255, 255, 255, 0.08);
+      border-radius: 12px;
+      padding: 13px 18px;
+      font-size: 13px;
+    }
+    .status-bar.fail { border-color: rgba(225, 29, 72, 0.55); background: rgba(225, 29, 72, 0.10); }
+    .status-counts { display: flex; gap: 14px; flex-wrap: wrap; font-weight: 600; }
+    .exit-pill {
+      font-weight: 800;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+    }
+    .exit-ok { background: rgba(16, 185, 129, 0.18); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.4); }
+    .exit-fail { background: rgba(225, 29, 72, 0.24); color: #fda4af; border: 1px solid rgba(225, 29, 72, 0.55); }
+
+    /* Sections */
+    section { padding: 84px 0; }
+    .sec-tag {
+      font-family: var(--mono);
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      color: var(--rose);
+      text-transform: uppercase;
+      margin-bottom: 10px;
+    }
+    h2 {
+      font-size: clamp(30px, 4.2vw, 48px);
+      font-weight: 800;
+      letter-spacing: -0.03em;
+      line-height: 1.1;
+      margin-bottom: 14px;
+    }
+    .sec-lead { color: var(--zinc400); font-size: 18px; max-width: 680px; margin-bottom: 40px; }
+
+    /* Bento Grid */
+    .bento { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
+    .card {
+      position: relative;
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 28px;
+      transition: border-color 0.2s, transform 0.2s;
+    }
+    .card:hover { border-color: var(--border-hi); transform: translateY(-3px); }
+    .card-accent { width: 44px; height: 4px; border-radius: 99px; margin-bottom: 18px; }
+    .metric { font-family: var(--mono); font-size: 34px; font-weight: 900; letter-spacing: -1px; margin-bottom: 8px; }
+    .card h3 { font-size: 20px; font-weight: 700; margin-bottom: 10px; }
+    .card p { font-size: 14.5px; color: var(--zinc400); }
+    .card code { font-family: var(--mono); font-size: 13px; color: var(--zinc300); background: rgba(255,255,255,0.06); padding: 2px 6px; border-radius: 5px; }
+
+    /* Explorer Tabs */
+    .mut-tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 20px; }
+    .mut-tab {
+      font-family: var(--mono);
+      font-size: 13px;
+      font-weight: 600;
+      padding: 8px 14px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.03);
+      color: var(--zinc400);
+      cursor: pointer;
+      transition: all 0.15s;
+    }
+    .mut-tab:hover { color: var(--white); border-color: rgba(255,255,255,0.22); }
+    .mut-tab.active { background: rgba(225, 29, 72, 0.18); border-color: var(--crimson); color: var(--rose); }
+    .mut-stage {
+      background: #0d0d12;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 24px;
+      font-family: var(--mono);
+    }
+    .mut-meta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; font-size: 13px; color: var(--zinc400); }
+    .mut-tag { color: var(--rose); font-weight: 700; }
+
+    /* Split CI + MCP */
+    .split { display: grid; grid-template-columns: repeat(2, 1fr); gap: 24px; }
+    .code-block {
+      position: relative;
+      background: #0c0c11;
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 20px;
+      font-family: var(--mono);
+      font-size: 13.5px;
+      overflow-x: auto;
+      color: var(--zinc300);
+      line-height: 1.65;
+    }
+    .copy-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 5px 10px;
+      border-radius: 7px;
+      border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(24,24,30,0.9);
+      color: var(--zinc300);
+      cursor: pointer;
+    }
+    .copy-btn:hover { border-color: var(--rose); color: var(--white); }
+
+    footer {
+      border-top: 1px solid var(--border);
+      padding: 44px 0 60px;
+      color: var(--zinc500);
+      font-size: 14px;
+    }
+    .foot-inner {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 18px;
+    }
+    .foot-links { display: flex; gap: 22px; flex-wrap: wrap; }
+    .foot-links a { color: var(--zinc400); text-decoration: none; }
+    .foot-links a:hover { color: var(--rose); }
+
+    @media (max-width: 900px) {
+      .bento, .split { grid-template-columns: 1fr; }
+      .nav-links { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="fx-canvas"></canvas>
+
+  <!-- Custom Blood-Drop Cursor -->
+  <div id="blood-cursor" aria-hidden="true">
+    <svg viewBox="0 0 32 42" width="100%" height="100%">
+      <defs>
+        <radialGradient id="dropGrad" cx="35%" cy="32%" r="68%">
+          <stop offset="0%" stop-color="#fda4af"/>
+          <stop offset="28%" stop-color="#e11d48"/>
+          <stop offset="72%" stop-color="#9f1239"/>
+          <stop offset="100%" stop-color="#4c0519"/>
+        </radialGradient>
+      </defs>
+      <path d="M16 2 C16 2 3 19 3 28 C3 35.2 8.8 40 16 40 C23.2 40 29 35.2 29 28 C29 19 16 2 16 2 Z"
+            fill="url(#dropGrad)" stroke="#fb7185" stroke-width="1"/>
+      <ellipse cx="11.5" cy="24.5" rx="3" ry="5.5" transform="rotate(-18 11.5 24.5)" fill="rgba(255,241,242,0.55)"/>
+      <circle cx="10.2" cy="18.2" r="1.4" fill="rgba(255,255,255,0.8)"/>
+    </svg>
+  </div>
+
+  <!-- Custom Syringe-Tube Scrollbar -->
+  <div id="syringe-nav" title="Drag or click syringe to scroll">
+    <div class="syr-plunger-cap" id="syr-cap"></div>
+    <div class="syr-rod" id="syr-rod"></div>
+    <div class="syr-flange"></div>
+    <div class="syr-barrel" id="syr-barrel">
+      <div class="syr-liquid" id="syr-liquid"></div>
+      <div class="syr-stopper" id="syr-stopper"></div>
+      <div class="syr-ticks" id="syr-ticks"></div>
+    </div>
+    <div class="syr-hub"></div>
+    <div class="syr-needle"></div>
+    <div class="syr-drip" id="syr-drip"></div>
+    <div class="syr-pct" id="syr-pct">0.0 mL</div>
+  </div>
+
+  <nav>
+    <div class="nav-inner">
+      <a class="brand" href="#">
+        <span class="brand-icon">
+          <svg width="20" height="20" viewBox="-60 -75 120 150">
+            <path d="M0 -68 C0 -68 -44 6 -44 30 C-44 54 -24 70 0 70 C24 70 44 54 44 30 C44 6 0 -68 0 -68 Z" fill="rgba(225,29,72,0.28)" stroke="#e11d48" stroke-width="7"/>
+            <path d="M0 52 L0 6 M0 24 L-20 4 M0 12 L22 -10 M0 6 L-12 -18" stroke="#fafafa" stroke-width="9" stroke-linecap="round" fill="none"/>
+          </svg>
+        </span>
+        vein
+      </a>
+      <div class="nav-links">
+        <a href="#simulator">Simulator</a>
+        <a href="#features">Capabilities</a>
+        <a href="#audit-kinds">Audit Views</a>
+        <a href="#ci-mcp">CI &amp; MCP</a>
+        <a href="#install">Install</a>
+      </div>
+      <a class="nav-cta" href="https://github.com/JRH89/vein" target="_blank" rel="noopener">
+        GitHub · v1.0.1 ↗
+      </a>
+    </div>
+  </nav>
+
+  <main class="wrap">
+    <!-- HERO -->
+    <header class="hero">
+      <svg class="ecg-bg" viewBox="0 0 1440 110" preserveAspectRatio="none">
+        <path class="ecg-path" d="M0 64 L320 64 L340 64 L354 50 L366 76 L380 12 L394 94 L408 64 L438 64 L458 54 L478 64 L960 64 L980 64 L994 50 L1006 76 L1020 12 L1034 94 L1048 64 L1078 64 L1098 54 L1118 64 L1440 64"/>
+      </svg>
+
+      <div class="eyebrow">
+        <span class="pulse-dot"></span>
+        VEIN v1.0.1 · PURE BLOOD · 0 DEPENDENCIES
+      </div>
+
+      <h1>Stop reading line diffs.<br><span class="grad-crimson">Audit Blood by definition.</span></h1>
+      <p class="hero-sub">
+        <strong>Vein</strong> is a semantic Git diff and effect-drift auditor for the <strong>Blood</strong> programming language — flagging <code>needs</code>/<code>fails</code> drift, breaking public API changes, moved definitions, and <code>package.blood</code> capability expansion.
+      </p>
+
+      <div class="hero-actions">
+        <a class="btn btn-primary" href="#install">Install Vein</a>
+        <a class="btn btn-ghost" href="#ci-mcp">Plug into MCP / CI</a>
+        <a class="btn btn-ghost" href="https://github.com/JRH89/vein" target="_blank" rel="noopener">Star on GitHub ↗</a>
+      </div>
+
+      <!-- INTERACTIVE VEIN SEMANTIC DIFF SIMULATOR -->
+      <div class="sim-shell" id="simulator">
+        <div class="term-bar">
+          <div class="dots">
+            <span class="dot" style="background:#ef4444"></span>
+            <span class="dot" style="background:#f59e0b"></span>
+            <span class="dot" style="background:#10b981"></span>
+          </div>
+          <span class="term-title">vein — semantic diff &amp; effect-drift simulator</span>
+          <div class="sim-controls">
+            <button class="sim-btn active" id="btn-all">All Changes</button>
+            <button class="sim-btn" id="btn-eff">Effects Only</button>
+            <button class="sim-btn gate-btn" id="btn-gate">--breaking CI Gate</button>
+          </div>
+        </div>
+        <div class="sim-body">
+          <div class="cmd-row"><span class="p">$</span><span id="sim-cmd">vein main..HEAD</span></div>
+
+          <div class="cap-banner" id="sim-cap">
+            <span><strong>Manifest Capability Drift:</strong> <span style="color:var(--cyan)">package.blood</span></span>
+            <span style="color:#fda4af;font-weight:700">+caps: .Net &nbsp;<span class="tag tag-brk">[BREAKING]</span></span>
+          </div>
+
+          <div class="def-list" id="sim-defs"></div>
+
+          <div class="status-bar" id="sim-status">
+            <div class="status-counts" id="sim-counts"></div>
+            <span class="exit-pill exit-ok" id="sim-exit">exit 0</span>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- CAPABILITIES BENTO -->
+    <section id="features">
+      <div class="sec-tag">01 / Blood-Native Semantics</div>
+      <h2>Every effect, error, and capability in plain sight.</h2>
+      <p class="sec-lead">Standard <code>git diff</code> treats Blood like plain text. Vein understands Blood's definition grammar, effect rows, and package manifests.</p>
+
+      <div class="bento">
+        <div class="card">
+          <div class="card-accent" style="background:var(--magenta)"></div>
+          <div class="metric" style="color:var(--magenta)">[EFF!]</div>
+          <h3>Typed Effect &amp; Error Drift</h3>
+          <p>Immediately surfaces every added or removed <code>needs { ... }</code> effect and <code>fails { ... }</code> error clause across any commit range or staged index.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-accent" style="background:var(--crimson)"></div>
+          <div class="metric" style="color:var(--rose)">--breaking</div>
+          <h3>CI Breaking API Gate</h3>
+          <p>Exits <code>1</code> when a PR removes a <code>pub</code> symbol, narrows visibility, changes a public signature, adds new effects/errors, or expands manifest capabilities.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-accent" style="background:var(--amber)"></div>
+          <div class="metric" style="color:var(--amber)">+caps</div>
+          <h3>Manifest Capability Audit</h3>
+          <p>Diffs <code>caps: [...]</code> in <code>package.blood</code> and <code>workspace.blood</code> so a dependency or PR can never silently acquire <code>.Net</code> or <code>.Process</code>.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-accent" style="background:var(--cyan)"></div>
+          <div class="metric" style="color:var(--cyan)">[MOVE]</div>
+          <h3>Clean Move Detection</h3>
+          <p>Matches top-level definitions by qualified name and body hash across files, turning noisy delete+add hunks into a single <code>old.blood → new.blood</code> entry.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-accent" style="background:var(--emerald)"></div>
+          <div class="metric" style="color:var(--emerald)">vein mcp</div>
+          <h3>Agent-Ready MCP Server</h3>
+          <p>Exposes <code>vein_diff</code> over JSON-RPC 2.0 stdio so Claude Code, Codex, Antigravity, or Cursor can audit their own effect drift before committing.</p>
+        </div>
+
+        <div class="card">
+          <div class="card-accent" style="background:var(--rose)"></div>
+          <div class="metric" style="color:var(--white)">0 deps</div>
+          <h3>Pure std Blood</h3>
+          <p>Zero third-party packages. Compiles cleanly offline with <code>blood build -o vein</code>, zero lint findings, and MIT licensed.</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- AUDIT VIEWS EXPLORER -->
+    <section id="audit-kinds">
+      <div class="sec-tag">02 / Semantic Audit Views</div>
+      <h2>One binary for terminals, PRs, and machines.</h2>
+      <p class="sec-lead">Click any view to inspect the exact output Vein produces for humans, GitHub Step Summaries, and automation pipelines.</p>
+
+      <div class="mut-tabs" id="audit-tabs"></div>
+      <div class="mut-stage">
+        <div class="mut-meta">
+          <span class="mut-tag" id="audit-label">effect-drift — Typed needs/fails expansion</span>
+          <span id="audit-flag">vein main..HEAD --effects-only</span>
+        </div>
+        <pre id="audit-preview" style="font-size:13px;line-height:1.65;color:var(--zinc300);overflow-x:auto;"></pre>
+      </div>
+    </section>
+
+    <!-- CI + MCP -->
+    <section id="ci-mcp">
+      <div class="sec-tag">03 / CI Pipelines &amp; Coding Agents</div>
+      <h2>Gate pull requests. Empower AI agents.</h2>
+      <p class="sec-lead">Drop Vein into GitHub Actions to block unreviewed capability expansion, or connect <code>vein mcp</code> to your coding agent.</p>
+
+      <div class="split">
+        <div class="card">
+          <div class="card-accent" style="background:var(--crimson)"></div>
+          <h3>GitHub Actions CI Gate</h3>
+          <p style="margin-bottom:16px;">Write a formatted semantic diff table directly into <code>$GITHUB_STEP_SUMMARY</code> and fail the workflow if any breaking API or capability drift slips in.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy='vein origin/main..HEAD --breaking --markdown >> "$GITHUB_STEP_SUMMARY"'>Copy</button>
+<pre>- name: Semantic Blood Diff &amp; Effect Audit
+  run: |
+    curl -fsSL https://raw.githubusercontent.com/JRH89/vein/main/install.sh | sh
+    vein origin/main..HEAD --breaking --markdown &gt;&gt; "$GITHUB_STEP_SUMMARY"</pre>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-accent" style="background:var(--emerald)"></div>
+          <h3>MCP Server (<code>vein mcp</code>)</h3>
+          <p style="margin-bottom:16px;">Exposes <code>vein_diff</code> (<code>path</code>, <code>base_ref</code>, <code>head_ref</code>, <code>staged</code>, <code>effects_only</code>) over newline-delimited JSON-RPC 2.0 stdio.</p>
+          <div class="code-block">
+            <button class="copy-btn" data-copy='{"mcpServers":{"vein":{"command":"vein","args":["mcp"]}}}'>Copy</button>
+<pre>{
+  "mcpServers": {
+    "vein": {
+      "command": "/path/to/vein",
+      "args": ["mcp"]
+    }
+  }
+}</pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALL -->
+    <section id="install">
+      <div class="sec-tag">04 / Get Started</div>
+      <h2>Install &amp; audit in 10 seconds.</h2>
+      <p class="sec-lead">Prebuilt Linux x86-64 and macOS Apple Silicon binaries verified with SHA-256, or build from source with Blood <code>v0.0.25+</code>.</p>
+
+      <div class="code-block" style="margin-bottom:20px;">
+        <button class="copy-btn" data-copy="curl -fsSL https://raw.githubusercontent.com/JRH89/vein/main/install.sh | sh">Copy</button>
+<pre><span style="color:var(--zinc500)"># Quick install (Linux x86-64 &amp; macOS arm64, SHA-256 verified)</span>
+curl -fsSL https://raw.githubusercontent.com/JRH89/vein/main/install.sh | sh
+
+<span style="color:var(--zinc500)"># Or build from source (0 dependencies)</span>
+git clone https://github.com/JRH89/vein.git &amp;&amp; cd vein &amp;&amp; blood build -o vein
+
+<span style="color:var(--zinc500)"># Audit staged changes before committing</span>
+vein --staged
+
+<span style="color:var(--zinc500)"># Audit a branch for effect drift &amp; breaking public API changes</span>
+vein main..HEAD --effects-only --breaking</pre>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <div class="wrap foot-inner">
+      <div><strong>vein</strong> v1.0.1 · Written in pure Blood · MIT License</div>
+      <div class="foot-links">
+        <a href="https://github.com/JRH89/vein" target="_blank" rel="noopener">GitHub</a>
+        <a href="https://github.com/JRH89/vein/releases/tag/v1.0.1" target="_blank" rel="noopener">Releases</a>
+        <a href="https://github.com/anomalyco/blood/issues/2821" target="_blank" rel="noopener">blood#2821</a>
+        <a href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Blood Lang</a>
+      </div>
+    </div>
+  </footer>
+
+  <script>
+    // ==================== INTERACTIVE VEIN DIFF SIMULATOR ====================
+    const DIFF_ENTRIES = [
+      {
+        id: 'eff',
+        isEffect: true,
+        isBreaking: true,
+        tagClass: 'tag-eff',
+        tagText: '[EFF!]',
+        title: 'fn lancet.run_mutations',
+        loc: 'runner.blood:142',
+        needs: '+std.tasks.Tasks',
+        delSig: '- pub fn run_mutations(cfg: Config) -> Report needs { std.sys.Fs }',
+        addSig: '+ pub fn run_mutations(cfg: Config) -> Report needs { std.sys.Fs, std.tasks.Tasks }',
+      },
+      {
+        id: 'add',
+        isEffect: false,
+        isBreaking: false,
+        tagClass: 'tag-add',
+        tagText: '[ADD ]',
+        title: 'fn lancet.format_summary',
+        loc: 'report.blood:88',
+        detail: 'pub fn format_summary(r: Report) -> str',
+      },
+      {
+        id: 'move',
+        isEffect: false,
+        isBreaking: false,
+        tagClass: 'tag-move',
+        tagText: '[MOVE]',
+        title: 'fn lancet.hash_cone',
+        loc: 'cache.blood:41',
+        detail: 'discovery.blood:112 -> cache.blood:41 (body unchanged)',
+      },
+      {
+        id: 'mod',
+        isEffect: false,
+        isBreaking: false,
+        tagClass: 'tag-mod',
+        tagText: '[MOD ]',
+        title: 'fn lancet.parse_args',
+        loc: 'main.blood:34',
+        detail: 'Body updated (signature & effects unchanged)',
+      },
+    ];
+
+    function renderSim(mode) {
+      const cmdEl = document.getElementById('sim-cmd');
+      const defsEl = document.getElementById('sim-defs');
+      const statusEl = document.getElementById('sim-status');
+      const countsEl = document.getElementById('sim-counts');
+      const exitEl = document.getElementById('sim-exit');
+
+      document.querySelectorAll('.sim-btn').forEach(b => b.classList.remove('active'));
+      if (mode === 'all') document.getElementById('btn-all').classList.add('active');
+      if (mode === 'eff') document.getElementById('btn-eff').classList.add('active');
+      if (mode === 'gate') document.getElementById('btn-gate').classList.add('active');
+
+      if (mode === 'all') {
+        cmdEl.textContent = 'vein main..HEAD';
+      } else if (mode === 'eff') {
+        cmdEl.textContent = 'vein main..HEAD --effects-only';
+      } else {
+        cmdEl.textContent = 'vein main..HEAD --breaking';
+      }
+
+      const items = mode === 'eff'
+        ? DIFF_ENTRIES.filter(e => e.isEffect)
+        : DIFF_ENTRIES;
+
+      defsEl.innerHTML = items.map(e => `
+        <div class="def-item ${e.isBreaking ? 'highlight' : ''}">
+          <div class="def-head">
+            <div class="def-left">
+              <span class="tag ${e.tagClass}">${e.tagText}</span>
+              <strong style="color:var(--white)">${e.title}</strong>
+              <span class="def-loc">(${e.loc})</span>
+            </div>
+            ${e.isBreaking ? '<span class="tag tag-brk">[BREAKING]</span>' : ''}
+          </div>
+          ${e.needs ? `<div class="def-detail">needs: <span style="color:#fda4af;font-weight:700">${e.needs}</span></div>` : ''}
+          ${e.delSig ? `<div class="diff-del">${e.delSig}</div>` : ''}
+          ${e.addSig ? `<div class="diff-add">${e.addSig}</div>` : ''}
+          ${e.detail ? `<div class="def-detail" style="color:var(--zinc400)">${e.detail}</div>` : ''}
+        </div>
+      `).join('');
+
+      if (mode === 'eff') {
+        countsEl.innerHTML = `
+          <span style="color:var(--magenta)">!1 effect drift</span>
+          <span style="color:var(--rose)">+1 manifest cap</span>
+          <span style="color:var(--rose)">⚠ 2 breaking</span>
+        `;
+      } else {
+        countsEl.innerHTML = `
+          <span style="color:#34d399">+1 added</span>
+          <span style="color:var(--amber)">~1 modified</span>
+          <span style="color:var(--cyan)">→1 moved</span>
+          <span style="color:var(--magenta)">!1 effect drift</span>
+          <span style="color:var(--rose)">⚠ 2 breaking</span>
+        `;
+      }
+
+      if (mode === 'gate') {
+        statusEl.classList.add('fail');
+        exitEl.className = 'exit-pill exit-fail';
+        exitEl.textContent = 'CI GATE BLOCKED · exit 1';
+      } else {
+        statusEl.classList.remove('fail');
+        exitEl.className = 'exit-pill exit-ok';
+        exitEl.textContent = 'audit complete · exit 0';
+      }
+    }
+
+    document.getElementById('btn-all').onclick = () => renderSim('all');
+    document.getElementById('btn-eff').onclick = () => renderSim('eff');
+    document.getElementById('btn-gate').onclick = () => renderSim('gate');
+    renderSim('all');
+
+    // ==================== AUDIT VIEWS EXPLORER ====================
+    const AUDIT_VIEWS = [
+      {
+        id: 'effect-drift',
+        title: 'Typed needs / fails drift',
+        flag: 'vein main..HEAD --effects-only',
+        preview: `vein v1.0.1 — Semantic Blood Diff (main..HEAD)
+  +0 added  -0 removed  ~0 modified  →0 moved  !1 effect drift  ⚠ 1 breaking
+
+Definitions (1):
+  [EFF!] fn lancet.run_mutations (runner.blood:142) [BREAKING]
+    needs: +std.tasks.Tasks
+    - pub fn run_mutations(cfg: Config) -> Report needs { std.sys.Fs }
+    + pub fn run_mutations(cfg: Config) -> Report needs { std.sys.Fs, std.tasks.Tasks }`
+      },
+      {
+        id: 'manifest-caps',
+        title: 'package.blood capability audit',
+        flag: 'vein --staged --breaking',
+        preview: `Manifest Capability Drift:
+  package.blood  +caps: .Net, .Process  -caps: .Stdio
+
+# Newly added capabilities automatically count as breaking under --breaking
+# so CI blocks unexpected privilege expansion in PRs.`
+      },
+      {
+        id: 'markdown',
+        title: 'PR Summary Markdown',
+        flag: 'vein origin/main..HEAD --markdown',
+        preview: `## Vein Semantic Blood Diff (\`origin/main..HEAD\`)
+
+| Added | Removed | Modified | Moved | Effect Drift | Breaking |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 0 | 1 | 1 | 1 | 2 |
+
+### Definition Changes
+- **\`effect_drift\`** \`fn lancet.run_mutations\` **[BREAKING]**
+  - \`needs\` added: \`std.tasks.Tasks\``
+      },
+      {
+        id: 'json',
+        title: 'Structured JSON for scripts & MCP',
+        flag: 'vein HEAD~1..HEAD --json',
+        preview: `{
+  "tool": "vein",
+  "version": "1.0.1",
+  "range": "HEAD~1..HEAD",
+  "effect_drifts": 1,
+  "breaking_count": 1,
+  "changes": [
+    {
+      "change": "effect_drift",
+      "kind": "fn",
+      "name": "lancet.run_mutations",
+      "breaking": true,
+      "added_needs": ["std.tasks.Tasks"]
+    }
+  ]
+}`
+      }
+    ];
+
+    const auditTabs = document.getElementById('audit-tabs');
+    AUDIT_VIEWS.forEach((v, i) => {
+      const btn = document.createElement('button');
+      btn.className = 'mut-tab' + (i === 0 ? ' active' : '');
+      btn.textContent = v.id;
+      btn.onclick = () => {
+        document.querySelectorAll('.mut-tab').forEach(b => b.classList.remove('active'));
+        btn.classList.add('active');
+        document.getElementById('audit-label').textContent = `${v.id} — ${v.title}`;
+        document.getElementById('audit-flag').textContent = v.flag;
+        document.getElementById('audit-preview').textContent = v.preview;
+      };
+      auditTabs.appendChild(btn);
+    });
+    document.getElementById('audit-preview').textContent = AUDIT_VIEWS[0].preview;
+
+    // Copy buttons
+    document.querySelectorAll('.copy-btn').forEach(btn => {
+      btn.onclick = async () => {
+        try {
+          await navigator.clipboard.writeText(btn.dataset.copy);
+          const orig = btn.textContent;
+          btn.textContent = 'Copied ✓';
+          setTimeout(() => btn.textContent = orig, 1500);
+        } catch {}
+      };
+    });
+
+    // ==================== BLOOD PUDDLE HOVER TRACKING ====================
+    function attachPuddles() {
+      document.querySelectorAll('.card, .btn, .sim-btn, .mut-tab, .nav-cta, .copy-btn').forEach(el => {
+        el.classList.add('puddle-target');
+        el.addEventListener('mousemove', e => {
+          const r = el.getBoundingClientRect();
+          el.style.setProperty('--mx', `${e.clientX - r.left}px`);
+          el.style.setProperty('--my', `${e.clientY - r.top}px`);
+        });
+      });
+    }
+    attachPuddles();
+
+    // ==================== CUSTOM BLOOD-DROP CURSOR + FX CANVAS ====================
+    const fxCanvas = document.getElementById('fx-canvas');
+    const fx = fxCanvas.getContext('2d');
+    const cursorEl = document.getElementById('blood-cursor');
+
+    function resizeFx() {
+      fxCanvas.width = window.innerWidth;
+      fxCanvas.height = window.innerHeight;
+    }
+    resizeFx();
+    window.addEventListener('resize', resizeFx);
+
+    let mx = window.innerWidth / 2, my = window.innerHeight / 2;
+    let cx = mx, cy = my;
+    let lastTrail = 0;
+
+    const drops = [];
+    const rings = [];
+
+    function spawnBloodSplash(x, y, count = 20) {
+      rings.push({ x, y, r: 6, maxR: 54, alpha: 0.85 });
+      for (let i = 0; i < count; i++) {
+        const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+        const speed = 2.4 + Math.random() * 8.5;
+        drops.push({
+          x,
+          y,
+          vx: Math.cos(angle) * speed,
+          vy: Math.sin(angle) * speed - 2.2,
+          r: 2.0 + Math.random() * 4.8,
+          gravity: 0.28 + Math.random() * 0.18,
+          drag: 0.96,
+          alpha: 0.95,
+          fade: 0.016 + Math.random() * 0.014,
+          bright: Math.random() < 0.35,
+        });
+      }
+    }
+
+    function spawnTrailDrop(x, y) {
+      drops.push({
+        x: x + (Math.random() - 0.5) * 6,
+        y: y + 10 + (Math.random() - 0.5) * 4,
+        vx: (Math.random() - 0.5) * 0.6,
+        vy: 0.6 + Math.random() * 1.1,
+        r: 1.4 + Math.random() * 2.2,
+        gravity: 0.07,
+        drag: 0.98,
+        alpha: 0.7,
+        fade: 0.028,
+        bright: false,
+      });
+    }
+
+    window.addEventListener('mousemove', e => {
+      mx = e.clientX;
+      my = e.clientY;
+      const now = performance.now();
+      if (now - lastTrail > 45) {
+        spawnTrailDrop(mx, my);
+        lastTrail = now;
+      }
+      const hovering = e.target.closest('a, button, .card, .mut-tab, .sim-btn, #syringe-nav');
+      cursorEl.classList.toggle('hovering', Boolean(hovering));
+    });
+
+    window.addEventListener('mousedown', e => {
+      cursorEl.classList.add('clicking');
+      spawnBloodSplash(e.clientX, e.clientY, 22);
+    });
+    window.addEventListener('mouseup', () => {
+      cursorEl.classList.remove('clicking');
+    });
+
+    function animateFx() {
+      const dx = mx - cx;
+      const dy = my - cy;
+      cx += dx * 0.36;
+      cy += dy * 0.36;
+      const tilt = Math.max(-28, Math.min(28, dx * 1.15));
+      cursorEl.style.transform = `translate3d(${cx}px, ${cy}px, 0) translate(-50%, -18%) rotate(${tilt.toFixed(1)}deg)`;
+
+      fx.clearRect(0, 0, fxCanvas.width, fxCanvas.height);
+
+      for (let i = rings.length - 1; i >= 0; i--) {
+        const rg = rings[i];
+        rg.r += (rg.maxR - rg.r) * 0.22;
+        rg.alpha -= 0.045;
+        if (rg.alpha <= 0) { rings.splice(i, 1); continue; }
+        fx.beginPath();
+        fx.arc(rg.x, rg.y, rg.r, 0, Math.PI * 2);
+        fx.strokeStyle = `rgba(225, 29, 72, ${rg.alpha.toFixed(3)})`;
+        fx.lineWidth = 2.5;
+        fx.stroke();
+      }
+
+      for (let i = drops.length - 1; i >= 0; i--) {
+        const d = drops[i];
+        d.vx *= d.drag;
+        d.vy = d.vy * d.drag + d.gravity;
+        d.x += d.vx;
+        d.y += d.vy;
+        d.alpha -= d.fade;
+        if (d.alpha <= 0) { drops.splice(i, 1); continue; }
+
+        fx.save();
+        fx.globalAlpha = Math.max(0, d.alpha);
+        fx.fillStyle = d.bright ? '#fb7185' : '#e11d48';
+        fx.shadowColor = 'rgba(225, 29, 72, 0.75)';
+        fx.shadowBlur = 8;
+        fx.beginPath();
+        fx.arc(d.x, d.y, d.r, 0, Math.PI * 2);
+        fx.fill();
+
+        if (d.r > 2.6) {
+          fx.fillStyle = 'rgba(255, 241, 242, 0.65)';
+          fx.beginPath();
+          fx.arc(d.x - d.r * 0.3, d.y - d.r * 0.3, d.r * 0.28, 0, Math.PI * 2);
+          fx.fill();
+        }
+        fx.restore();
+      }
+
+      requestAnimationFrame(animateFx);
+    }
+    animateFx();
+
+    // ==================== SYRINGE-TUBE SCROLLBAR ====================
+    const syrTicks = document.getElementById('syr-ticks');
+    for (let i = 10; i >= 0; i--) {
+      const row = document.createElement('div');
+      const isMajor = i % 2 === 0;
+      row.className = 'syr-tick ' + (isMajor ? 'major' : 'minor');
+      row.innerHTML = (isMajor ? `<span class="syr-tick-lbl">${i}</span>` : '') + '<span class="syr-tick-line"></span>';
+      syrTicks.appendChild(row);
+    }
+
+    const syrBarrel = document.getElementById('syr-barrel');
+    const syrLiquid = document.getElementById('syr-liquid');
+    const syrStopper = document.getElementById('syr-stopper');
+    const syrCap = document.getElementById('syr-cap');
+    const syrPct = document.getElementById('syr-pct');
+
+    function updateSyringe() {
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      const frac = Math.max(0, Math.min(1, window.scrollY / maxScroll));
+      const fillPct = 8 + frac * 88;
+      syrLiquid.style.height = `${fillPct.toFixed(1)}%`;
+      syrStopper.style.bottom = `${fillPct.toFixed(1)}%`;
+      const plungeY = frac * 14;
+      syrCap.style.transform = `translateY(${plungeY.toFixed(1)}px)`;
+      syrPct.textContent = `${(frac * 10).toFixed(1)} mL`;
+    }
+    window.addEventListener('scroll', updateSyringe, { passive: true });
+    updateSyringe();
+
+    let draggingSyringe = false;
+    function scrubSyringe(clientY) {
+      const rect = syrBarrel.getBoundingClientRect();
+      const frac = Math.max(0, Math.min(1, (clientY - rect.top) / rect.height));
+      const maxScroll = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      window.scrollTo({ top: frac * maxScroll, behavior: 'auto' });
+    }
+    syrBarrel.addEventListener('mousedown', e => {
+      draggingSyringe = true;
+      scrubSyringe(e.clientY);
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', e => {
+      if (draggingSyringe) scrubSyringe(e.clientY);
+    });
+    window.addEventListener('mouseup', () => {
+      draggingSyringe = false;
+    });
+  </script>
+</body>
+</html>
