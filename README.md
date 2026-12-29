@@ -204,6 +204,7 @@ Part of a pure-Blood, zero-dependency developer tooling suite:
 | **[lancet](https://jrh89.github.io/lancet/)** | Incremental mutation testing, interactive TUI & MCP server | [Website](https://jrh89.github.io/lancet/) · [GitHub](https://github.com/JRH89/lancet) · [blood.so](https://blood.so/project/jrh89--lancet/) |
 | **[vein](https://jrh89.github.io/vein/)** *(this repo)* | Semantic Git diff, effect-drift auditor, CI gate & MCP server | [Website](https://jrh89.github.io/vein/) · [GitHub](https://github.com/JRH89/vein) · [blood.so](https://blood.so/project/jrh89--vein/) |
 | **[serum](https://jrh89.github.io/serum/)** | Static API docs, effect-map & `llms.txt` generator | [Website](https://jrh89.github.io/serum/) · [GitHub](https://github.com/JRH89/serum) · [blood.so](https://blood.so/project/jrh89--serum/) |
+| **[bloodbank](https://jrh89.github.io/bloodbank/)** | Zero-recipe CLI tool installer & manager (`cargo install` for Blood) | [Website](https://jrh89.github.io/bloodbank/) · [GitHub](https://github.com/JRH89/bloodbank) |
 
 ---
 
