@@ -206,6 +206,7 @@ Part of a pure-Blood, zero-dependency developer tooling suite:
 | **[serum](https://jrh89.github.io/serum/)** | Static API docs, effect-map & `llms.txt` generator | [Website](https://jrh89.github.io/serum/) · [GitHub](https://github.com/JRH89/serum) · [blood.so](https://blood.so/project/jrh89--serum/) |
 | **[bloodbank](https://jrh89.github.io/bloodbank/)** | Zero-recipe CLI tool installer & manager (`cargo install` for Blood) | [Website](https://jrh89.github.io/bloodbank/) · [GitHub](https://github.com/JRH89/bloodbank) |
 | **[ekg](https://jrh89.github.io/ekg/)** | Pure-Blood SVG & terminal charting library + CLI + MCP server | [Website](https://jrh89.github.io/ekg/) · [GitHub](https://github.com/JRH89/ekg) |
+| **[aorta](https://jrh89.github.io/aorta/)** | Pure-Blood HTTP router, middleware & OpenAPI 3.1 framework + CLI | [Website](https://jrh89.github.io/aorta/) · [GitHub](https://github.com/JRH89/aorta) |
 
 ---
 
