@@ -208,6 +208,7 @@ Part of a pure-Blood, zero-dependency developer tooling suite:
 | **[ekg](https://jrh89.github.io/ekg/)** | Pure-Blood SVG & terminal charting library + CLI + MCP server | [Website](https://jrh89.github.io/ekg/) · [GitHub](https://github.com/JRH89/ekg) |
 | **[aorta](https://jrh89.github.io/aorta/)** | Pure-Blood HTTP router, middleware & OpenAPI 3.1 framework + CLI | [Website](https://jrh89.github.io/aorta/) · [GitHub](https://github.com/JRH89/aorta) |
 | **[coagulate](https://jrh89.github.io/coagulate/)** | Zod-style runtime schema validator & JSON Schema 2020-12 generator | [Website](https://jrh89.github.io/coagulate/) · [GitHub](https://github.com/JRH89/coagulate) |
+| **[plasma](https://jrh89.github.io/plasma/)** | Pure-Blood UI component kit & design system (`shadcn/ui` for Blood) | [Website](https://jrh89.github.io/plasma/) · [GitHub](https://github.com/JRH89/plasma) |
 
 ---
 
