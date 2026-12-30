@@ -9,6 +9,7 @@
 [![Blood](https://img.shields.io/badge/Blood-v0.0.25%2B-be123c)](https://github.com/anomalyco/blood)
 [![Dependencies](https://img.shields.io/badge/deps-0%20(pure%20std)-10b981)](#architecture)
 [![License: MIT](https://img.shields.io/badge/license-MIT-3f3f46)](LICENSE)
+[![BloodPkg](https://bloodpkg.org/badge/jrh89/vein.svg)](https://bloodpkg.org/pkg/jrh89/vein/)
 
 **Semantic Git Diff & Effect-Drift Auditor for [Blood](https://github.com/anomalyco/blood) — written in pure, dependency-free Blood.**
 
